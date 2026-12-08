@@ -16,14 +16,14 @@ class CloudLivePublisher(private val broadcastId: String) {
 
     val viewerUrl: String get() = "$BASE_URL/m/$broadcastId"
 
-    /** Blocking; call from Dispatchers.IO. */
-    fun publish(snapshot: LiveSpectatorSnapshot) =
+    /** Blocking; call from Dispatchers.IO. Returns mistake reports viewers sent since the last push. */
+    fun publish(snapshot: LiveSpectatorSnapshot): List<String> =
         post(LiveBroadcastCodec.encodeSnapshotJsonObject(snapshot))
 
     /** Blocking; call from Dispatchers.IO. Tells web viewers the broadcast ended. */
-    fun publishEnded() = post(JSONObject().put("ended", true))
+    fun publishEnded() { post(JSONObject().put("ended", true)) }
 
-    private fun post(state: JSONObject) {
+    private fun post(state: JSONObject): List<String> =
         runCatching {
             val conn = URL("$BASE_URL/api/match/$broadcastId").openConnection() as HttpURLConnection
             try {
@@ -34,14 +34,19 @@ class CloudLivePublisher(private val broadcastId: String) {
                 conn.setRequestProperty("Content-Type", "application/json")
                 val body = JSONObject().put("key", key).put("state", state).toString()
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                conn.responseCode // forces the request; status ignored (best effort)
+                if (conn.responseCode != 200) return@runCatching emptyList<String>()
+                parseReports(conn.inputStream.bufferedReader().use { it.readText() })
             } finally {
                 conn.disconnect()
             }
-        }
-    }
+        }.getOrDefault(emptyList())
 
     companion object {
         const val BASE_URL = "https://turfbox-live.vercel.app"
+
+        internal fun parseReports(response: String): List<String> {
+            val arr = JSONObject(response).optJSONArray("reports") ?: return emptyList()
+            return (0 until arr.length()).map { arr.getString(it) }
+        }
     }
 }

@@ -98,7 +98,12 @@ class LiveBroadcastManager(
             cloud = cloudPublisher
             cloudLatest.value = initialDto
             cloudJob = scope.launch {
-                cloudLatest.filterNotNull().collect { cloudPublisher.publish(it) }
+                cloudLatest.filterNotNull().collect { snap ->
+                    val reports = cloudPublisher.publish(snap)
+                    if (reports.isNotEmpty()) {
+                        _state.value = _state.value.copy(viewerReports = _state.value.viewerReports + reports)
+                    }
+                }
             }
 
             val broadcaster = WifiDirectHostBroadcaster(
@@ -162,6 +167,10 @@ class LiveBroadcastManager(
                 )
             }
         }
+    }
+
+    fun clearViewerReports() {
+        _state.value = _state.value.copy(viewerReports = emptyList())
     }
 
     fun stopBroadcast() {

@@ -414,6 +414,7 @@ fun TurfBoxApp(
                             broadcastState = broadcastState,
                             onToggleMakeLive = { broadcastManager.toggleLiveForMatch(matchId) },
                             onWifiDirectPermissionGranted = { broadcastManager.onWifiDirectPermissionGranted() },
+                            onClearViewerReports = { broadcastManager.clearViewerReports() },
                             onSelectTheme = onSelectTheme,
                             onBack = { navController.popBackStack() },
                             onOpenFullScorecard = { id -> navController.navigate(Routes.scorecard(id)) },

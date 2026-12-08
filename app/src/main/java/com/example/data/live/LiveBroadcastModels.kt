@@ -46,7 +46,9 @@ data class HostBroadcastState(
     val p2pActive: Boolean = false,
     val p2pPermissionMissing: Boolean = false,
     val p2pStatusText: String? = null,
-    val p2pGroupName: String? = null
+    val p2pGroupName: String? = null,
+    /** Mistakes flagged by internet viewers; read-only viewers can only suggest, the scorer decides. */
+    val viewerReports: List<String> = emptyList()
 ) {
     val liveUrls: List<String>
         get() = listOfNotNull(cloudUrl) +

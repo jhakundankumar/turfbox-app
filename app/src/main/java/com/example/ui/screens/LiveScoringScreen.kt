@@ -140,6 +140,7 @@ fun LiveScoringScreen(
     broadcastState: HostBroadcastState = HostBroadcastState(),
     onToggleMakeLive: () -> Unit = {},
     onWifiDirectPermissionGranted: () -> Unit = {},
+    onClearViewerReports: () -> Unit = {},
     onSelectTheme: (AppThemeMode) -> Unit,
     onBack: () -> Unit,
     onOpenFullScorecard: (Long) -> Unit,
@@ -1094,6 +1095,24 @@ fun LiveScoringScreen(
                             }
                         },
                         onDismiss = { showDeleteMatchDialog = false }
+                    )
+                }
+
+                if (isThisMatchLive && broadcastState.viewerReports.isNotEmpty()) {
+                    AlertDialog(
+                        onDismissRequest = onClearViewerReports,
+                        title = { Text("Viewers flagged a possible mistake") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                broadcastState.viewerReports.forEach { Text("• $it") }
+                                Text(
+                                    "Check the scorecard and use Undo if needed. Viewers can't change the score.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = onClearViewerReports) { Text("Got it") } }
                     )
                 }
 
