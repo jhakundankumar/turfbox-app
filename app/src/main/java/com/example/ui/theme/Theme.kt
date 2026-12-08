@@ -80,6 +80,16 @@ enum class AppThemeMode(
         previewCard = ClassicSurface,
         previewPrimary = ClassicCrimson,
         previewSecondary = ClassicTeal
+    ),
+    PLAYGROUND(
+        storageKey = "playground",
+        title = "Playground",
+        subtitle = "Sunny sky, sticker icons & 3D buttons",
+        isDark = false,
+        previewBg = PlaySky,
+        previewCard = Color.White,
+        previewPrimary = PlayGrass,
+        previewSecondary = PlayTangerine
     );
 
     companion object {
@@ -383,11 +393,13 @@ fun TurfBoxTheme(
         AppThemeMode.NIGHT_STADIUM -> FloodlightColorScheme
         AppThemeMode.CLASSIC_CRICKET -> ClassicCricketColorScheme
         AppThemeMode.DAYLIGHT_TURF -> DaylightColorScheme
+        AppThemeMode.PLAYGROUND -> PlaygroundColorScheme
     }
     val scoreColors = when (themeMode) {
         AppThemeMode.NIGHT_STADIUM -> FloodlightScoreColors
         AppThemeMode.CLASSIC_CRICKET -> ClassicCricketScoreColors
         AppThemeMode.DAYLIGHT_TURF -> DaylightScoreColors
+        AppThemeMode.PLAYGROUND -> PlaygroundScoreColors
     }
 
     CompositionLocalProvider(
@@ -397,7 +409,7 @@ fun TurfBoxTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = TurfBoxTypography,
+            typography = if (themeMode == AppThemeMode.PLAYGROUND) PlaygroundTypography else TurfBoxTypography,
             shapes = TurfBoxShapes,
             content = content
         )

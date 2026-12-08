@@ -28,12 +28,14 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
+import com.example.ui.theme.playBorder
+import com.example.ui.theme.playPressable
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.example.ui.theme.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -184,11 +186,11 @@ fun HomeScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable(onClick = onStartNewMatch)
+                        .playPressable(RoundedCornerShape(24.dp), true, onStartNewMatch)
                         .testTag("home_new_match_tile"),
                     shape = RoundedCornerShape(24.dp),
                     color = scoreColors.heroDockBg,
+                    border = playBorder(null),
                     shadowElevation = 4.dp
                 ) {
                     Row(

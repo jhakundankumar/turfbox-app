@@ -60,17 +60,21 @@ import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
+import com.example.ui.theme.playBorder
+import com.example.ui.theme.playContentOn
+import com.example.ui.theme.playKeyFill
+import com.example.ui.theme.playPressable
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.example.ui.theme.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -2889,11 +2893,11 @@ private fun ScoringKeypadDock(
                     modifier = Modifier
                         .weight(2.2f)
                         .height(bottomRowHeight)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(enabled = enabled, onClick = onWicket)
+                        .playPressable(RoundedCornerShape(16.dp), enabled, onWicket)
                         .testTag("wicket_button"),
                     shape = RoundedCornerShape(16.dp),
-                    color = if (enabled) scoreColors.coralAccent else scoreColors.coralAccent.copy(alpha = 0.4f)
+                    color = if (enabled) scoreColors.coralAccent else scoreColors.coralAccent.copy(alpha = 0.4f),
+                    border = playBorder(null)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
@@ -2911,12 +2915,11 @@ private fun ScoringKeypadDock(
                     modifier = Modifier
                         .weight(1.3f)
                         .height(bottomRowHeight)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(enabled = canUndo, onClick = onUndo)
+                        .playPressable(RoundedCornerShape(16.dp), canUndo, onUndo)
                         .testTag("undo_ball_button"),
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, scoreColors.surfaceBorder)
+                    border = playBorder(BorderStroke(1.dp, scoreColors.surfaceBorder))
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2951,14 +2954,17 @@ private fun KeypadButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val keyShape = RoundedCornerShape(16.dp)
+    val playFill = playKeyFill(label)
+    val fill = playFill ?: containerColor
+    val ink = if (playFill != null) playContentOn(playFill) else contentColor
     Surface(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, if (enabled) borderColor else borderColor.copy(alpha = 0.35f))
+            .playPressable(keyShape, enabled, onClick),
+        shape = keyShape,
+        color = if (enabled) fill else fill.copy(alpha = 0.45f),
+        border = playBorder(BorderStroke(1.dp, if (enabled) borderColor else borderColor.copy(alpha = 0.35f)))
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -2968,7 +2974,7 @@ private fun KeypadButton(
                     fontWeight = FontWeight.Bold,
                     fontSize = if (label.length == 1) 26.sp else 16.sp
                 ),
-                color = if (enabled) contentColor else contentColor.copy(alpha = 0.45f)
+                color = if (enabled) ink else ink.copy(alpha = 0.45f)
             )
         }
     }

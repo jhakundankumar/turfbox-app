@@ -35,7 +35,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material3.Icon
+import com.example.ui.theme.playBorder
+import com.example.ui.theme.playContentOn
+import com.example.ui.theme.playKeyFill
+import com.example.ui.theme.playPressable
+import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -866,14 +870,16 @@ private fun FinalOverKeyButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playFill = playKeyFill(label)
+    val fill = playFill ?: containerColor
+    val ink = if (playFill != null) playContentOn(playFill) else contentColor
     Surface(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .playPressable(RoundedCornerShape(16.dp), enabled, onClick),
         shape = RoundedCornerShape(16.dp),
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, if (enabled) borderColor else borderColor.copy(alpha = 0.3f))
+        color = if (enabled) fill else fill.copy(alpha = 0.45f),
+        border = playBorder(BorderStroke(1.dp, if (enabled) borderColor else borderColor.copy(alpha = 0.3f)))
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -883,7 +889,7 @@ private fun FinalOverKeyButton(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = fontSize
                 ),
-                color = if (enabled) contentColor else contentColor.copy(alpha = 0.45f)
+                color = if (enabled) ink else ink.copy(alpha = 0.45f)
             )
         }
     }

@@ -40,9 +40,13 @@ import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.Button
+import com.example.ui.theme.playBorder
+import com.example.ui.theme.playContentOn
+import com.example.ui.theme.playKeyFill
+import com.example.ui.theme.playPressable
+import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
+import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1295,17 +1299,20 @@ private fun MasterKeypadButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playFill = playKeyFill(primaryLabel)
+    val fill = playFill ?: containerColor
+    val primaryInk = if (playFill != null) playContentOn(playFill) else primaryColor
+    val subInk = if (playFill != null) playContentOn(playFill) else subColor
     Surface(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .playPressable(RoundedCornerShape(16.dp), enabled, onClick),
         shape = RoundedCornerShape(16.dp),
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.45f),
-        border = BorderStroke(
+        color = if (enabled) fill else fill.copy(alpha = 0.45f),
+        border = playBorder(BorderStroke(
             width = 1.dp,
             color = if (enabled) borderColor else borderColor.copy(alpha = 0.35f)
-        )
+        ))
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -1320,7 +1327,7 @@ private fun MasterKeypadButton(
                     fontSize = if (isCompactLabel) 15.5.sp else 20.sp,
                     lineHeight = if (isCompactLabel) 17.sp else 22.sp
                 ),
-                color = if (enabled) primaryColor else primaryColor.copy(alpha = 0.45f)
+                color = if (enabled) primaryInk else primaryInk.copy(alpha = 0.45f)
             )
             if (subLabel != null) {
                 Text(
@@ -1331,7 +1338,7 @@ private fun MasterKeypadButton(
                         fontSize = 10.5.sp,
                         lineHeight = 12.sp
                     ),
-                    color = if (enabled) subColor else subColor.copy(alpha = 0.4f)
+                    color = if (enabled) subInk else subInk.copy(alpha = 0.4f)
                 )
             }
         }
