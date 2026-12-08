@@ -343,6 +343,9 @@ fun LiveScoringScreen(
                 !active.needsNewBowler &&
                 ((isTrueFinalOver && !preferStandardInFinalOver) || manualChaseDramaMode)
 
+            var showEditBall by remember(snapshot.match.id) { mutableStateOf(false) }
+            val openEditBall = remember(snapshot.match.id) { { showEditBall = true } }
+            androidx.compose.runtime.CompositionLocalProvider(LocalOnEditBall provides openEditBall) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (snapshot.isMatchOver) {
                     // Page 8 — Full Time Victory Summary
@@ -1190,6 +1193,15 @@ fun LiveScoringScreen(
                     )
                 }
             }
+            }
+            if (showEditBall) {
+                com.example.ui.components.EditBallDialog(
+                    match = snapshot.match,
+                    innings = active,
+                    onSave = { id, runs, type -> viewModel.editBall(id, runs, type) },
+                    onDismiss = { showEditBall = false }
+                )
+            }
         }
     }
 }
@@ -1843,6 +1855,9 @@ private fun DaylightTurfHeaderBanner(
     }
 }
 
+/** Opens the edit-ball dialog; provided by the scoring screen so every overflow menu (normal, master, final over) gets it. */
+private val LocalOnEditBall = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 private fun ScoringOverflowDropdown(
     expanded: Boolean,
@@ -1882,6 +1897,17 @@ private fun ScoringOverflowDropdown(
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        LocalOnEditBall.current?.let { onEditBall ->
+            DropdownMenuItem(
+                text = { Text("Edit a Ball") },
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = scoreColors.limeAccent) },
+                onClick = {
+                    onDismiss()
+                    onEditBall()
+                },
+                modifier = Modifier.testTag("menu_edit_ball")
+            )
+        }
         DropdownMenuItem(
             text = { Text("Change Batter") },
             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = scoreColors.limeAccent) },

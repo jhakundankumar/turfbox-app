@@ -574,6 +574,51 @@ class MatchRepository(
         )
     }
 
+    /**
+     * Fixes the runs or extra type of an already-recorded ball. Only types with the same legality
+     * are allowed (a legal ball can't become a re-bowled wide), so over/ball numbering stays valid.
+     * ponytail: later balls keep their recorded batters; only the latest ball's strike is re-rotated.
+     */
+    suspend fun editBall(matchId: Long, ballId: Long, runs: Int, extraType: ExtraType) {
+        val match = matchDao.getMatchById(matchId) ?: return
+        val allBalls = matchDao.getBallsForMatch(matchId)
+        val ball = allBalls.firstOrNull { it.id == ballId } ?: return
+        if (ball.isManualOverAdvance || extraType == ExtraType.MANUAL_OVER) return
+        if (isLegal(match, extraType) != ball.isLegalDelivery) return
+
+        var updated = ball.copy(
+            runsScored = runs.coerceIn(0, 7),
+            extraType = extraType.code,
+            extraRuns = when (extraType) {
+                ExtraType.WIDE -> match.wideRunValue
+                ExtraType.NO_BALL -> match.noBallRunValue
+                else -> 0
+            }
+        )
+        val isLatest = ball.sequenceNumber == allBalls.maxOf { it.sequenceNumber }
+        val parityChanged = (ball.runsScored % 2) != (updated.runsScored % 2)
+        if (isLatest && parityChanged && !ball.isWicket &&
+            updated.afterStrikerName.isNotBlank() && updated.afterNonStrikerName.isNotBlank()
+        ) {
+            updated = updated.copy(afterStrikerName = ball.afterNonStrikerName, afterNonStrikerName = ball.afterStrikerName)
+        }
+        matchDao.updateBalls(listOf(updated))
+        syncMatchStatusAndRoster(
+            matchId = matchId,
+            activeStriker = if (isLatest) updated.afterStrikerName else match.activeStriker,
+            activeNonStriker = if (isLatest) updated.afterNonStrikerName else match.activeNonStriker,
+            activeBowler = match.activeBowler,
+            resetMasterOver = false
+        )
+    }
+
+    private fun isLegal(match: MatchEntity, extraType: ExtraType): Boolean = when (extraType) {
+        ExtraType.WIDE -> !match.reballOnWide
+        ExtraType.NO_BALL -> !match.reballOnNoBall
+        ExtraType.MANUAL_OVER -> false
+        else -> true
+    }
+
     suspend fun undoLastBall(matchId: Long) {
         val match = matchDao.getMatchById(matchId) ?: return
         val allBalls = matchDao.getBallsForMatch(matchId)

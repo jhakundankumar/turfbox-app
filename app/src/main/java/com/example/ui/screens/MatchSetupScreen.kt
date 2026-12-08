@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -683,11 +686,20 @@ private fun SetupSquadsAndTossStep(
     var renameTeamTarget by remember { mutableStateOf<Boolean?>(null) } // true=A, false=B
     var editPlayerSlot by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var showAddPlayerDialog by remember { mutableStateOf(false) }
+    var showAutoPick by remember { mutableStateOf(false) }
 
     val activeTeamName = if (editingTeamA) state.teamAName else state.teamBName
     val activeRoster = if (editingTeamA) state.teamAPlayers else state.teamBPlayers
     val activeAccent = if (editingTeamA) scoreColors.limeAccent else scoreColors.skyAccent
     val profilesByName = remember(savedProfiles) { savedProfiles.associateBy { it.name.trim().lowercase() } }
+
+    if (showAutoPick) {
+        AutoPickTeamsDialog(
+            profiles = savedProfiles,
+            viewModel = viewModel,
+            onDismiss = { showAutoPick = false }
+        )
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -736,6 +748,16 @@ private fun SetupSquadsAndTossStep(
                         onEdit = { renameTeamTarget = false },
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            if (savedProfiles.size >= 4) {
+                OutlinedButton(
+                    onClick = { showAutoPick = true },
+                    modifier = Modifier.fillMaxWidth().testTag("setup_auto_pick_teams"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("⚖  Auto pick fair teams", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1183,4 +1205,74 @@ private fun TeamSelectorPill(
             )
         }
     }
+}
+
+
+/** Tick who's playing today; the app splits them into two teams of equal strength from career stats. */
+@Composable
+private fun AutoPickTeamsDialog(
+    profiles: List<PlayerProfileEntity>,
+    viewModel: SetupViewModel,
+    onDismiss: () -> Unit
+) {
+    val stats by viewModel.careerStats.collectAsStateWithLifecycle()
+    val byName = remember(stats) { stats.associateBy { it.profile.name.trim().lowercase() } }
+    val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Who's playing today?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Teams are balanced using each player's runs, strike rate and wickets. New players count as average.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = {
+                    if (selected.size == profiles.size) selected.clear()
+                    else { selected.clear(); selected.addAll(profiles.map { it.name }) }
+                }) { Text(if (selected.size == profiles.size) "Clear all" else "Select all") }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(profiles.size) { i ->
+                        val p = profiles[i]
+                        val checked = p.name in selected
+                        val r = com.example.data.engine.FairTeams.rating(byName[p.name.trim().lowercase()])
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { if (checked) selected.remove(p.name) else selected.add(p.name) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
+                            Text(p.name, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                            Text(
+                                if (r == null) "new" else String.format(java.util.Locale.US, "%.0f", r),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                if (selected.size % 2 == 1) {
+                    Text(
+                        "Odd number: one team gets an empty slot you can fill or leave as a placeholder.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selected.size >= 4,
+                onClick = { viewModel.autoSplit(selected.toList()); onDismiss() },
+                modifier = Modifier.testTag("auto_pick_split")
+            ) { Text("Split ${selected.size} players", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

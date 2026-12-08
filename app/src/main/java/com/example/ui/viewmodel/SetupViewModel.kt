@@ -80,6 +80,28 @@ class SetupViewModel(
     val savedTeams: StateFlow<List<SavedTeamEntity>> = repository.observeSavedTeams()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val careerStats: StateFlow<List<com.example.data.model.PlayerCareerStats>> = repository.observePlayerCareerStats()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Splits [players] into two fair teams and loads them as Team A and Team B. */
+    fun autoSplit(players: List<String>) {
+        val byName = careerStats.value.associateBy { it.profile.name.trim().lowercase() }
+        val ratings = players.associateWith { com.example.data.engine.FairTeams.rating(byName[it.trim().lowercase()]) }
+        val (a, b) = com.example.data.engine.FairTeams.split(players, ratings)
+        if (a.size < 2 || b.size < 2) return
+        val size = maxOf(a.size, b.size)
+        _state.update { cur ->
+            syncOpeners(
+                cur.copy(
+                    playersPerTeam = size,
+                    playersInput = size.toString(),
+                    teamAPlayers = resizeRoster(a, size, "Striker"),
+                    teamBPlayers = resizeRoster(b, size, "Royal")
+                )
+            )
+        }
+    }
+
     fun updateMatchType(type: String) {
         _state.update {
             it.copy(

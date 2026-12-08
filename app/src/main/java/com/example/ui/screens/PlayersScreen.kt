@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -87,6 +88,7 @@ fun PlayersScreen(
     modifier: Modifier = Modifier
 ) {
     val scoreColors = LocalTurfScoreColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedPlayerId by remember { mutableStateOf<Long?>(null) }
     var editingProfile by remember { mutableStateOf<PlayerProfileEntity?>(null) }
@@ -289,6 +291,7 @@ fun PlayersScreen(
             initial = prof,
             onSave = { name, order, pos, bowl ->
                 viewModel.saveProfile(prof.id, name, order, pos, bowl)
+                com.example.ui.photos.PhotoStore.renamePlayer(context, prof.name, name)
                 editingProfile = null
             },
             onDismiss = { editingProfile = null }
@@ -392,6 +395,18 @@ private fun PlayerProfileDetailView(
         )
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val photoScope = androidx.compose.runtime.rememberCoroutineScope()
+    val hasPhoto = com.example.ui.photos.playerPhoto(prof.name) != null
+    val pickPhoto = com.example.ui.photos.rememberPhotoPicker { uri ->
+        photoScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.ui.photos.PhotoStore.save(
+                context, uri, com.example.ui.photos.PhotoStore.playerFile(context, prof.name),
+                com.example.ui.photos.PhotoStore.AVATAR_PX
+            )
+        }
+    }
+
     val recentAvg = if (stats.recentInnings.isNotEmpty()) {
         stats.recentInnings.map { it.first }.average()
     } else 0.0
@@ -468,8 +483,11 @@ private fun PlayerProfileDetailView(
                                 accentColor = Color(0xFF0C1410),
                                 solid = true,
                                 onSolidColor = scoreColors.limeAccent,
-                                size = 56.dp,
-                                shape = RoundedCornerShape(18.dp)
+                                size = 72.dp,
+                                shape = RoundedCornerShape(22.dp),
+                                modifier = Modifier
+                                    .clickable { pickPhoto() }
+                                    .testTag("player_photo")
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
@@ -489,6 +507,36 @@ private fun PlayerProfileDetailView(
 
                         // Role Pills
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, scoreColors.onLimeAccent.copy(alpha = 0.45f)),
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { pickPhoto() }
+                            ) {
+                                Text(
+                                    text = if (hasPhoto) "📷 Change" else "📷 Add photo",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = scoreColors.onLimeAccent,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                            if (hasPhoto) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.dp, scoreColors.onLimeAccent.copy(alpha = 0.45f)),
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                        com.example.ui.photos.PhotoStore.delete(com.example.ui.photos.PhotoStore.playerFile(context, prof.name))
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Remove",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = scoreColors.onLimeAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = scoreColors.onLimeAccent

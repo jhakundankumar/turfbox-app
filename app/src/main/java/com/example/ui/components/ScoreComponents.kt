@@ -178,15 +178,25 @@ fun PlayerAvatarBadge(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = initials,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = (size.value * 0.36f).sp,
-                fontWeight = FontWeight.Bold
-            ),
-            color = if (solid) onSolidColor else accentColor,
-            maxLines = 1
-        )
+        val photo = com.example.ui.photos.playerPhoto(name)
+        if (photo != null) {
+            androidx.compose.foundation.Image(
+                bitmap = photo,
+                contentDescription = name,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = (size.value * 0.36f).sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (solid) onSolidColor else accentColor,
+                maxLines = 1
+            )
+        }
     }
 }
 

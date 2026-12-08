@@ -216,6 +216,11 @@ fun ScorecardScreen(
                                 item(key = "innings_tables") {
                                     InningsScorecardContent(innings = activeInnForView)
                                 }
+                                if (snapshot.isMatchOver) {
+                                    item(key = "awards") {
+                                        com.example.ui.components.AwardsCard(snapshot = snapshot)
+                                    }
+                                }
                                 item(key = "wagon_wheel") {
                                     com.example.ui.components.WagonWheelCard(
                                         balls = com.example.data.live.Commentary.balls(activeInnForView)
