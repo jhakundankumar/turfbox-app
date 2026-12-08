@@ -2243,7 +2243,13 @@ private fun LiveBroadcastQrDialog(
                                         selectedUrlIdx = idx
                                         copiedNotice = false
                                     },
-                                    label = { Text(url.removePrefix("http://"), maxLines = 1) }
+                                    label = {
+                                        Text(
+                                            if (url == broadcastState.cloudUrl) "Internet link"
+                                            else url.removePrefix("http://"),
+                                            maxLines = 1
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -2265,7 +2271,7 @@ private fun LiveBroadcastQrDialog(
                 }
 
                 Text(
-                    text = "Phones without TurfBox (Android or iPhone) can scan this QR with their camera or open the URL in any browser on the same Wi-Fi/hotspot. Spectators with TurfBox discover it automatically in Live Matches. Strictly read-only.",
+                    text = "Share the Internet link (WhatsApp etc.) so anyone, anywhere can follow live in a browser while this phone has mobile data or Wi-Fi. Local links work for phones on the same Wi-Fi/hotspot, even offline. Spectators with TurfBox discover it automatically in Live Matches. Strictly read-only.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

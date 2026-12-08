@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
@@ -32,6 +33,12 @@ class LiveBroadcastManager(
     private var observerJob: Job? = null
     private var p2pStatusJob: Job? = null
     private var lastSnapshotDto: LiveSpectatorSnapshot? = null
+
+    // Internet live (TurfBox Live on Vercel). StateFlow conflates: one sequential uploader
+    // always sends the newest snapshot, so slow networks never queue up stale balls.
+    private var cloud: CloudLivePublisher? = null
+    private var cloudJob: Job? = null
+    private val cloudLatest = MutableStateFlow<LiveSpectatorSnapshot?>(null)
 
     private val _state = MutableStateFlow(HostBroadcastState())
     val state: StateFlow<HostBroadcastState> = _state.asStateFlow()
@@ -87,6 +94,13 @@ class LiveBroadcastManager(
             server = hostServer
             val boundPort = startResult.getOrDefault(LiveNetworkConfig.PREFERRED_WS_PORT)
 
+            val cloudPublisher = CloudLivePublisher(hostServer.broadcastId)
+            cloud = cloudPublisher
+            cloudLatest.value = initialDto
+            cloudJob = scope.launch {
+                cloudLatest.filterNotNull().collect { cloudPublisher.publish(it) }
+            }
+
             val broadcaster = WifiDirectHostBroadcaster(
                 context = context.applicationContext,
                 onNetworkUpdated = {
@@ -117,6 +131,7 @@ class LiveBroadcastManager(
                 matchId = matchId,
                 broadcastId = hostServer.broadcastId,
                 port = boundPort,
+                cloudUrl = cloudPublisher.viewerUrl,
                 hostAddresses = buildHostAddressList(broadcaster.status.value.groupOwnerIp),
                 viewerCount = 0,
                 errorMessage = null,
@@ -140,6 +155,7 @@ class LiveBroadcastManager(
                 lastSnapshotDto = dto
                 hostServer.updateSnapshot(dto)
                 broadcaster.updateSnapshot(dto)
+                cloudLatest.value = dto
                 _state.value = _state.value.copy(
                     hostAddresses = buildHostAddressList(broadcaster.status.value.groupOwnerIp),
                     viewerCount = hostServer.viewerCount
@@ -157,6 +173,11 @@ class LiveBroadcastManager(
         p2pBroadcaster = null
         server?.stop()
         server = null
+        cloudJob?.cancel()
+        cloudJob = null
+        cloudLatest.value = null
+        cloud?.let { ended -> scope.launch { ended.publishEnded() } }
+        cloud = null
         lastSnapshotDto = null
         _state.value = HostBroadcastState()
     }

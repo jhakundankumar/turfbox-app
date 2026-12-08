@@ -1,0 +1,47 @@
+package com.example.data.live
+
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import org.json.JSONObject
+
+/**
+ * Pushes the host's live snapshot to TurfBox Live on Vercel so anyone on the internet
+ * can follow the match at [viewerUrl]. Best effort: failures (no data, flaky signal)
+ * are ignored and the next ball's snapshot simply retries.
+ */
+class CloudLivePublisher(private val broadcastId: String) {
+    // Secret per broadcast: the first push claims the id, so only this phone can update it.
+    private val key = UUID.randomUUID().toString()
+
+    val viewerUrl: String get() = "$BASE_URL/m/$broadcastId"
+
+    /** Blocking; call from Dispatchers.IO. */
+    fun publish(snapshot: LiveSpectatorSnapshot) =
+        post(LiveBroadcastCodec.encodeSnapshotJsonObject(snapshot))
+
+    /** Blocking; call from Dispatchers.IO. Tells web viewers the broadcast ended. */
+    fun publishEnded() = post(JSONObject().put("ended", true))
+
+    private fun post(state: JSONObject) {
+        runCatching {
+            val conn = URL("$BASE_URL/api/match/$broadcastId").openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 5_000
+                conn.readTimeout = 5_000
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                val body = JSONObject().put("key", key).put("state", state).toString()
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                conn.responseCode // forces the request; status ignored (best effort)
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    companion object {
+        const val BASE_URL = "https://turfbox-live.vercel.app"
+    }
+}

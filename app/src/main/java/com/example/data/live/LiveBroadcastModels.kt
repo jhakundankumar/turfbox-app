@@ -38,6 +38,8 @@ data class HostBroadcastState(
     val matchId: Long? = null,
     val broadcastId: String = "",
     val port: Int = 0,
+    /** Internet viewer link (TurfBox Live on Vercel); works from anywhere, not just the same Wi-Fi. */
+    val cloudUrl: String? = null,
     val hostAddresses: List<String> = emptyList(),
     val viewerCount: Int = 0,
     val errorMessage: String? = null,
@@ -47,7 +49,8 @@ data class HostBroadcastState(
     val p2pGroupName: String? = null
 ) {
     val liveUrls: List<String>
-        get() = if (port > 0) hostAddresses.map { "http://$it:$port" } else emptyList()
+        get() = listOfNotNull(cloudUrl) +
+            if (port > 0) hostAddresses.map { "http://$it:$port" } else emptyList()
 
     val primaryUrl: String?
         get() = liveUrls.firstOrNull()
