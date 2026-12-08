@@ -66,6 +66,9 @@ interface MatchDao {
     @Update
     suspend fun updateBalls(balls: List<BallEntity>)
 
+    @Query("UPDATE balls SET shotZone = :zone WHERE id = :ballId")
+    suspend fun setShotZone(ballId: Long, zone: Int)
+
     @Query("DELETE FROM balls WHERE id = :ballId")
     suspend fun deleteBallById(ballId: Long)
 

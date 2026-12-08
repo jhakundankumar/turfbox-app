@@ -93,6 +93,8 @@ fun SettingsScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
     var showDefaultRulesDialog by remember { mutableStateOf(false) }
     var showRecycleBin by remember { mutableStateOf(false) }
+    var showCloudRestore by remember { mutableStateOf(false) }
+    val cloudCode = remember { com.example.data.live.CloudBackup.code(context) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -223,6 +225,30 @@ fun SettingsScreen(
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                         SettingsSwitchRow(
+                            title = "Sounds",
+                            subtitle = "Beep for runs, special tones for 4s, 6s and wickets",
+                            checked = appPrefs.soundEnabled,
+                            onCheckedChange = { onUpdateAppPrefs(appPrefs.copy(soundEnabled = it)) },
+                            testTag = "settings_sound_switch"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        SettingsSwitchRow(
+                            title = "Voice announcements",
+                            subtitle = "Phone reads out each ball and the score",
+                            checked = appPrefs.voiceEnabled,
+                            onCheckedChange = { onUpdateAppPrefs(appPrefs.copy(voiceEnabled = it)) },
+                            testTag = "settings_voice_switch"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        SettingsSwitchRow(
+                            title = "Wagon wheel",
+                            subtitle = "After each scoring shot, tap where the ball went",
+                            checked = appPrefs.wagonWheelEnabled,
+                            onCheckedChange = { onUpdateAppPrefs(appPrefs.copy(wagonWheelEnabled = it)) },
+                            testTag = "settings_wagon_switch"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        SettingsSwitchRow(
                             title = "Big-moment cards",
                             subtitle = "Over summary, milestones",
                             checked = appPrefs.bigMomentCardsEnabled,
@@ -330,6 +356,39 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     )
                                 }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Cloud backup",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Your code: ${cloudCode.uppercase()} (keep it to restore on a new phone)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(
+                                    onClick = { viewModel.cloudBackup(cloudCode) },
+                                    modifier = Modifier.testTag("settings_cloud_backup_button")
+                                ) { Text("Upload", fontWeight = FontWeight.Bold) }
+                                TextButton(
+                                    onClick = { showCloudRestore = true },
+                                    modifier = Modifier.testTag("settings_cloud_restore_button")
+                                ) { Text("Restore", fontWeight = FontWeight.Bold) }
                             }
                         }
 
@@ -457,6 +516,39 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showCloudRestore) {
+        var codeInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCloudRestore = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Restore from cloud") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the 12-character backup code. This REPLACES all matches, players, teams and tournaments on this phone.")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = codeInput,
+                        onValueChange = { codeInput = it.take(20) },
+                        singleLine = true,
+                        label = { Text("Backup code") },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_cloud_code_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = com.example.data.live.CloudBackup.normalize(codeInput).length == 12,
+                    onClick = {
+                        viewModel.cloudRestore(com.example.data.live.CloudBackup.normalize(codeInput))
+                        showCloudRestore = false
+                    }
+                ) { Text("Restore", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCloudRestore = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showClearConfirm) {

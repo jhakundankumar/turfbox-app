@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -315,6 +316,33 @@ fun TournamentDetailScreen(
         return
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Keep the public tournament page current whenever standings or fixtures change.
+    androidx.compose.runtime.LaunchedEffect(snapshot) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.data.live.TournamentWebPublisher.refresh(context, snapshot)
+        }
+    }
+    val shareWebLink: () -> Unit = {
+        scope.launch {
+            val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.data.live.TournamentWebPublisher.share(context, snapshot)
+            }
+            if (id == null) {
+                android.widget.Toast.makeText(context, "Couldn't publish. Check your internet.", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                val url = com.example.data.live.TournamentWebPublisher.url(id)
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, "${snapshot.tournament.name}: live points table and fixtures
+$url")
+                }
+                context.startActivity(android.content.Intent.createChooser(send, "Share tournament link"))
+            }
+        }
+    }
+
     val totalFixtures = snapshot.matches.size.coerceAtLeast(1)
     val completedFixtures = snapshot.matches.count { it.isMatchOver }
     val nextFixture = snapshot.matches.firstOrNull { !it.isMatchOver }
@@ -369,6 +397,7 @@ fun TournamentDetailScreen(
                         DropdownMenuItem(text = { Text("Standings") }, onClick = { selectedTab = 0; showMenu = false })
                         DropdownMenuItem(text = { Text("Fixtures") }, onClick = { selectedTab = 1; showMenu = false })
                         DropdownMenuItem(text = { Text("Teams") }, onClick = { selectedTab = 2; showMenu = false })
+                        DropdownMenuItem(text = { Text("Share web link") }, onClick = { showMenu = false; shareWebLink() })
                     }
                 }
             }

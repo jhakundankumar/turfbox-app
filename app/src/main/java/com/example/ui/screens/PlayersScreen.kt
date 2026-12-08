@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -209,6 +210,15 @@ fun PlayersScreen(
                             .fillMaxWidth()
                             .testTag("players_search_input")
                     )
+                }
+
+                if (searchQuery.isBlank() && playerStats.any { it.matchesPlayed > 0 }) {
+                    item(key = "leaderboard") {
+                        PlayerLeaderboardCard(
+                            playerStats = playerStats,
+                            onOpenPlayer = { selectedPlayerId = it }
+                        )
+                    }
                 }
 
                 if (filtered.isEmpty()) {
@@ -525,6 +535,30 @@ private fun PlayerProfileDetailView(
                                 value = stats.totalSixes.toString(),
                                 label = "Sixes",
                                 inkColor = scoreColors.onLimeAccent
+                            )
+                        }
+                    }
+                }
+            }
+
+            val awards = remember(stats) { playerAwards(stats) }
+            if (awards.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("player_awards"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    awards.forEach { award ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, scoreColors.limeAccent.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = award,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -879,4 +913,112 @@ private fun PlayerProfileEditorDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+
+// =========================================================================
+// LEADERBOARDS & AWARDS
+// =========================================================================
+
+internal enum class LeaderboardCategory(val label: String) {
+    RUNS("Runs"), WICKETS("Wickets"), SIXES("Sixes"), STRIKE_RATE("Strike rate"), MVP("MVPs")
+}
+
+/** Top players for [category]; strike rate needs 20+ balls faced so one lucky six doesn't top the table. */
+internal fun leaderboard(stats: List<PlayerCareerStats>, category: LeaderboardCategory, limit: Int = 5): List<Pair<PlayerCareerStats, String>> {
+    val ranked = when (category) {
+        LeaderboardCategory.RUNS -> stats.filter { it.totalRuns > 0 }.sortedByDescending { it.totalRuns }.map { it to "${it.totalRuns}" }
+        LeaderboardCategory.WICKETS -> stats.filter { it.totalWickets > 0 }.sortedByDescending { it.totalWickets }.map { it to "${it.totalWickets}" }
+        LeaderboardCategory.SIXES -> stats.filter { it.totalSixes > 0 }.sortedByDescending { it.totalSixes }.map { it to "${it.totalSixes}" }
+        LeaderboardCategory.STRIKE_RATE -> stats.filter { it.totalBallsFaced >= 20 }.sortedByDescending { it.strikeRate }
+            .map { it to String.format(Locale.US, "%.1f", it.strikeRate) }
+        LeaderboardCategory.MVP -> stats.filter { it.mvpCount > 0 }.sortedByDescending { it.mvpCount }.map { it to "${it.mvpCount}" }
+    }
+    return ranked.take(limit)
+}
+
+/** Career milestone badges, earned from the stats the app already tracks. */
+internal fun playerAwards(s: PlayerCareerStats): List<String> = buildList {
+    if (s.highestScore >= 100) add("💯 Century") else if (s.highestScore >= 50) add("🏏 Fifty club")
+    if (s.totalRuns >= 1000) add("👑 1000 runs") else if (s.totalRuns >= 500) add("⭐ 500 runs")
+    if (s.totalSixes >= 50) add("🚀 Six machine") else if (s.totalSixes >= 20) add("💥 Big hitter")
+    if (s.totalWickets >= 50) add("🔥 Wicket legend") else if (s.totalWickets >= 20) add("🎯 Wicket hunter")
+    if (s.catches >= 10) add("🧤 Safe hands")
+    if (s.mvpCount >= 5) add("🏆 MVP x${s.mvpCount}") else if (s.mvpCount >= 1) add("🏅 Player of the match")
+    if (s.matchesPlayed >= 50) add("🎖 Veteran") else if (s.matchesPlayed >= 10) add("🧢 Regular")
+}
+
+@Composable
+private fun PlayerLeaderboardCard(
+    playerStats: List<PlayerCareerStats>,
+    onOpenPlayer: (Long) -> Unit
+) {
+    val scoreColors = LocalTurfScoreColors.current
+    var category by remember { mutableStateOf(LeaderboardCategory.RUNS) }
+    val rows = remember(playerStats, category) { leaderboard(playerStats, category) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("players_leaderboard"),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, scoreColors.surfaceBorder)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Leaderboard",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LeaderboardCategory.values().forEach { c ->
+                    FilterChip(
+                        selected = c == category,
+                        onClick = { category = c },
+                        label = { Text(c.label) },
+                        modifier = Modifier.testTag("leaderboard_${c.name.lowercase()}")
+                    )
+                }
+            }
+            if (rows.isEmpty()) {
+                Text(
+                    text = if (category == LeaderboardCategory.STRIKE_RATE) "Needs players with 20+ balls faced." else "No one on the board yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            rows.forEachIndexed { i, (st, value) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenPlayer(st.profile.id) }
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = listOf("🥇", "🥈", "🥉").getOrElse(i) { "${i + 1}." },
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.width(30.dp)
+                    )
+                    Text(
+                        text = st.profile.name,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = BarlowCondensedFontFamily, fontWeight = FontWeight.Bold),
+                        color = if (i == 0) scoreColors.limeAccent else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
 }

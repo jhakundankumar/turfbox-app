@@ -180,6 +180,33 @@ class SettingsViewModel(
         }
     }
 
+    fun cloudBackup(code: String) {
+        viewModelScope.launch {
+            _statusMessage.value = "Uploading backup…"
+            val json = repository.exportAllDataJson()
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.data.live.CloudBackup.upload(code, json)
+            }
+            _statusMessage.value = result.fold(
+                onSuccess = { "Backed up to cloud. Your restore code: ${code.uppercase()}" },
+                onFailure = { it.message ?: "Cloud backup failed. Check your internet." }
+            )
+        }
+    }
+
+    fun cloudRestore(code: String) {
+        viewModelScope.launch {
+            _statusMessage.value = "Downloading backup…"
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.data.live.CloudBackup.download(code)
+            }
+            result.fold(
+                onSuccess = { importJson(it) },
+                onFailure = { _statusMessage.value = it.message ?: "Cloud restore failed. Check your internet." }
+            )
+        }
+    }
+
     fun importJson(rawJson: String) {
         viewModelScope.launch {
             val result = repository.importAllDataJson(rawJson)

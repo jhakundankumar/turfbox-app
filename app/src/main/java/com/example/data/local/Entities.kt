@@ -123,7 +123,8 @@ data class BallEntity(
     val afterStrikerName: String,
     val afterNonStrikerName: String,
     val afterBowlerName: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val shotZone: Int = -1 // wagon wheel: 0..7 clockwise from straight (0 = straight), -1 = not recorded
 )
 
 object RosterSerializer {

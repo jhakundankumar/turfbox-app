@@ -165,15 +165,14 @@ fun ScorecardScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val shareColors = com.example.ui.share.scorecardImageColors()
                             TurfSquareIconButton(
                                 icon = Icons.Default.Share,
                                 contentDescription = "Share scorecard",
                                 onClick = {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, buildScorecardShareText(snapshot))
-                                    }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Scorecard"))
+                                    com.example.ui.share.ScorecardImage.share(
+                                        context, snapshot, shareColors, buildScorecardShareText(snapshot)
+                                    )
                                 },
                                 modifier = Modifier.testTag("scorecard_share_button")
                             )
@@ -216,6 +215,11 @@ fun ScorecardScreen(
                                 }
                                 item(key = "innings_tables") {
                                     InningsScorecardContent(innings = activeInnForView)
+                                }
+                                item(key = "wagon_wheel") {
+                                    com.example.ui.components.WagonWheelCard(
+                                        balls = com.example.data.live.Commentary.balls(activeInnForView)
+                                    )
                                 }
                                 snapshot.mvp?.let { mvp ->
                                     item(key = "mvp_banner") {

@@ -46,6 +46,10 @@ class ScoringViewModel(
         initialValue = ScoringUiState.Loading
     )
 
+    fun setShotZone(ballId: Long, zone: Int) {
+        viewModelScope.launch { repository.setShotZone(ballId, zone) }
+    }
+
     fun recordRuns(runs: Int) {
         viewModelScope.launch {
             repository.recordDelivery(

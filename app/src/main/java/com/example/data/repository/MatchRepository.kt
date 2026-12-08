@@ -101,6 +101,8 @@ class MatchRepository(
         }
 
     // Player Profile CRUD
+    suspend fun setShotZone(ballId: Long, zone: Int) = matchDao.setShotZone(ballId, zone)
+
     suspend fun savePlayerProfile(profile: PlayerProfileEntity): Long {
         return if (profile.id == 0L) {
             playerProfileDao.insertProfile(profile)

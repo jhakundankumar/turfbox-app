@@ -105,7 +105,10 @@ data class TurfAppPrefs(
     val defaultOvers: Int = 6,
     val defaultPlayersPerSide: Int = 6,
     val defaultMasterMultiplier: Int = 2,
-    val defaultMasterOversCount: Int = 1
+    val defaultMasterOversCount: Int = 1,
+    val soundEnabled: Boolean = true,
+    val voiceEnabled: Boolean = false,
+    val wagonWheelEnabled: Boolean = false
 ) {
     val defaultRulesSummary: String
         get() = "$defaultOvers overs · $defaultPlayersPerSide a side" +
@@ -118,7 +121,10 @@ data class TurfAppPrefs(
             defaultOvers = prefs.getInt("default_overs", 6).coerceIn(1, 50),
             defaultPlayersPerSide = prefs.getInt("default_players", 6).coerceIn(2, 15),
             defaultMasterMultiplier = 2,
-            defaultMasterOversCount = prefs.getInt("default_master_count", 1).coerceIn(0, 2)
+            defaultMasterOversCount = prefs.getInt("default_master_count", 1).coerceIn(0, 2),
+            soundEnabled = prefs.getBoolean("sound_enabled", true),
+            voiceEnabled = prefs.getBoolean("voice_enabled", false),
+            wagonWheelEnabled = prefs.getBoolean("wagon_wheel_enabled", false)
         )
 
         fun save(prefs: SharedPreferences, value: TurfAppPrefs) {
@@ -129,6 +135,9 @@ data class TurfAppPrefs(
                 .putInt("default_players", value.defaultPlayersPerSide)
                 .putInt("default_master_mult", 2)
                 .putInt("default_master_count", value.defaultMasterOversCount)
+                .putBoolean("sound_enabled", value.soundEnabled)
+                .putBoolean("voice_enabled", value.voiceEnabled)
+                .putBoolean("wagon_wheel_enabled", value.wagonWheelEnabled)
                 .apply()
         }
     }

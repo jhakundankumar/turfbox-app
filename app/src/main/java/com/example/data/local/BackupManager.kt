@@ -140,6 +140,7 @@ object BackupManager {
                     put("afterNonStrikerName", b.afterNonStrikerName)
                     put("afterBowlerName", b.afterBowlerName)
                     put("timestamp", b.timestamp)
+                    put("shotZone", b.shotZone)
                 }
             )
         }
@@ -296,7 +297,8 @@ object BackupManager {
                         afterStrikerName = o.optString("afterStrikerName", ""),
                         afterNonStrikerName = o.optString("afterNonStrikerName", ""),
                         afterBowlerName = o.optString("afterBowlerName", ""),
-                        timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                        timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                        shotZone = o.optInt("shotZone", -1)
                     )
                 )
             }

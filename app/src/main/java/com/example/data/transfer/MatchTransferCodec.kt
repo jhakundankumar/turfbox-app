@@ -178,6 +178,7 @@ object MatchTransferCodec {
                     put("an", b.afterNonStrikerName)
                     put("ab", b.afterBowlerName)
                     put("ts", b.timestamp)
+                    if (b.shotZone >= 0) put("sz", b.shotZone)
                 }
             )
         }
@@ -277,7 +278,8 @@ object MatchTransferCodec {
                         afterStrikerName = b.optString("as", ""),
                         afterNonStrikerName = b.optString("an", ""),
                         afterBowlerName = b.optString("ab", ""),
-                        timestamp = b.optLong("ts", System.currentTimeMillis())
+                        timestamp = b.optLong("ts", System.currentTimeMillis()),
+                        shotZone = b.optInt("sz", -1)
                     )
                 )
             }

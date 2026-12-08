@@ -10,20 +10,25 @@ import org.json.JSONObject
  * can follow the match at [viewerUrl]. Best effort: failures (no data, flaky signal)
  * are ignored and the next ball's snapshot simply retries.
  */
-class CloudLivePublisher(private val broadcastId: String) {
+class CloudLivePublisher(
+    private val broadcastId: String,
     // Secret per broadcast: the first push claims the id, so only this phone can update it.
-    private val key = UUID.randomUUID().toString()
+    private val key: String = UUID.randomUUID().toString()
+) {
 
     val viewerUrl: String get() = "$BASE_URL/m/$broadcastId"
 
     /** Blocking; call from Dispatchers.IO. Returns mistake reports viewers sent since the last push. */
     fun publish(snapshot: LiveSpectatorSnapshot): List<String> =
-        post(LiveBroadcastCodec.encodeSnapshotJsonObject(snapshot))
+        post(LiveBroadcastCodec.encodeSnapshotJsonObject(snapshot)).orEmpty()
 
     /** Blocking; call from Dispatchers.IO. Tells web viewers the broadcast ended. */
     fun publishEnded() { post(JSONObject().put("ended", true)) }
 
-    private fun post(state: JSONObject): List<String> =
+    /** Blocking; call from Dispatchers.IO. Pushes any JSON state (used for tournament pages). */
+    fun publishState(state: JSONObject): Boolean = post(state) != null
+
+    private fun post(state: JSONObject): List<String>? =
         runCatching {
             val conn = URL("$BASE_URL/api/match/$broadcastId").openConnection() as HttpURLConnection
             try {
@@ -34,12 +39,12 @@ class CloudLivePublisher(private val broadcastId: String) {
                 conn.setRequestProperty("Content-Type", "application/json")
                 val body = JSONObject().put("key", key).put("state", state).toString()
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode != 200) return@runCatching emptyList<String>()
+                if (conn.responseCode != 200) return@runCatching null
                 parseReports(conn.inputStream.bufferedReader().use { it.readText() })
             } finally {
                 conn.disconnect()
             }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
 
     companion object {
         const val BASE_URL = "https://turfbox-live.vercel.app"

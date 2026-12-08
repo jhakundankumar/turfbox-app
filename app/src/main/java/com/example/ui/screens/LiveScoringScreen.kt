@@ -175,10 +175,9 @@ fun LiveScoringScreen(
         }
     }
 
+    val feedback = com.example.ui.feedback.rememberScoringFeedback()
     fun triggerHaptic() {
-        if (appPrefs.hapticEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
+        feedback.tap(appPrefs)
     }
 
     var showWicketDialog by remember { mutableStateOf(false) }
@@ -226,6 +225,33 @@ fun LiveScoringScreen(
             val active = snapshot.activeInnings
             val isThisMatchLive = broadcastState.isLive && broadcastState.matchId == snapshot.match.id
 
+            // One hook for every new ball (from any keypad or dialog): big-moment buzz, tone, voice.
+            // Undo lowers the latest id, so it never announces.
+            val latestBall = remember(snapshot) {
+                (com.example.data.live.Commentary.balls(snapshot.innings1) +
+                    (snapshot.innings2?.let { com.example.data.live.Commentary.balls(it) } ?: emptyList()))
+                    .maxByOrNull { it.id }
+            }
+            var lastAnnouncedBallId by remember(snapshot.match.id) { mutableStateOf(latestBall?.id ?: -1L) }
+            var pendingZoneBall by remember(snapshot.match.id) { mutableStateOf<com.example.data.local.BallEntity?>(null) }
+            LaunchedEffect(latestBall?.id) {
+                val ball = latestBall ?: return@LaunchedEffect
+                if (ball.id > lastAnnouncedBallId) {
+                    val inn = if (ball.inningsNumber == 2 && snapshot.innings2 != null) snapshot.innings2 else snapshot.innings1
+                    feedback.onBall(ball, inn, appPrefs)
+                    if (appPrefs.wagonWheelEnabled && com.example.ui.components.WagonZones.wantsZone(ball)) pendingZoneBall = ball
+                }
+                lastAnnouncedBallId = ball.id
+            }
+
+            pendingZoneBall?.let { ball ->
+                com.example.ui.components.WagonWheelPickerDialog(
+                    runs = ball.runsScored,
+                    onPick = { zone -> viewModel.setShotZone(ball.id, zone); pendingZoneBall = null },
+                    onSkip = { pendingZoneBall = null }
+                )
+            }
+
             // Keep screen awake while broadcasting live over local Wi-Fi/hotspot
             DisposableEffect(view, isThisMatchLive) {
                 if (isThisMatchLive) {
@@ -259,12 +285,9 @@ fun LiveScoringScreen(
                 previousSnapshot = snapshot
             }
 
+            val shareColors = com.example.ui.share.scorecardImageColors()
             fun shareMatchResult() {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, buildShareText(snapshot))
-                }
-                context.startActivity(Intent.createChooser(shareIntent, "Share Match Result"))
+                com.example.ui.share.ScorecardImage.share(context, snapshot, shareColors, buildShareText(snapshot))
             }
 
             var preferStandardInFinalOver by remember(snapshot.match.id) { mutableStateOf(false) }

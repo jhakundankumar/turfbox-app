@@ -184,7 +184,9 @@ data class LiveSpectatorSnapshot(
     val masterOverMultiplier: Int,
     val viewerCount: Int,
     val innings1: LiveInningsDto,
-    val innings2: LiveInningsDto?
+    val innings2: LiveInningsDto?,
+    /** Newest-first ball-by-ball lines for the web viewer. */
+    val commentary: List<String> = emptyList()
 ) {
     val activeInnings: LiveInningsDto
         get() = if (activeInningsNumber == 2 && innings2 != null) innings2 else innings1
@@ -220,7 +222,8 @@ object LiveBroadcastCodec {
             masterOverMultiplier = snapshot.match.masterOverRunMultiplier,
             viewerCount = viewerCount,
             innings1 = toInningsDto(snapshot.innings1, snapshot.match.masterOverRunMultiplier),
-            innings2 = snapshot.innings2?.let { toInningsDto(it, snapshot.match.masterOverRunMultiplier) }
+            innings2 = snapshot.innings2?.let { toInningsDto(it, snapshot.match.masterOverRunMultiplier) },
+            commentary = Commentary.recent(snapshot)
         )
     }
 
@@ -484,6 +487,7 @@ object LiveBroadcastCodec {
         put("viewerCount", s.viewerCount)
         put("innings1", encodeInnings(s.innings1))
         if (s.innings2 != null) put("innings2", encodeInnings(s.innings2))
+        put("commentary", org.json.JSONArray(s.commentary))
     }
 
     private fun encodeInnings(inn: LiveInningsDto): JSONObject = JSONObject().apply {
