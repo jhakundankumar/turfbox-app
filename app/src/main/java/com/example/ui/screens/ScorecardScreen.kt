@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.filled.Download
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -175,6 +176,23 @@ fun ScorecardScreen(
                                     )
                                 },
                                 modifier = Modifier.testTag("scorecard_share_button")
+                            )
+                            TurfSquareIconButton(
+                                icon = Icons.Default.Download,
+                                contentDescription = "Save scorecard to gallery",
+                                onClick = {
+                                    val bmp = com.example.ui.share.ScorecardImage.render(snapshot, shareColors)
+                                    val ok = com.example.ui.share.PlayerCardImage.saveToGallery(
+                                        context, bmp, "turfbox_scorecard_${snapshot.match.id}_${System.currentTimeMillis()}"
+                                    )
+                                    bmp.recycle()
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (ok) "Saved to Gallery › Pictures › TurfBox" else "Couldn't save on this phone. Use Share instead.",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                modifier = Modifier.testTag("scorecard_save_button")
                             )
                             TurfSquareIconButton(
                                 icon = Icons.Default.Palette,

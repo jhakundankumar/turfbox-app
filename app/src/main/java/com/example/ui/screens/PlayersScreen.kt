@@ -590,6 +590,33 @@ private fun PlayerProfileDetailView(
             }
 
             val awards = remember(stats) { playerAwards(stats) }
+            val cardColors = com.example.ui.share.scorecardImageColors()
+            fun renderCard() = com.example.ui.share.PlayerCardImage.render(
+                stats, com.example.ui.photos.PhotoStore.playerFile(context, prof.name), awards, cardColors
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { com.example.ui.share.PlayerCardImage.share(context, renderCard(), prof.name) },
+                    modifier = Modifier.weight(1f).testTag("player_share_card"),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Share card", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = {
+                        val bmp = renderCard()
+                        val ok = com.example.ui.share.PlayerCardImage.saveToGallery(
+                            context, bmp, "turfbox_${prof.name.replace(Regex("[^A-Za-z0-9]+"), "_")}_${System.currentTimeMillis()}"
+                        )
+                        bmp.recycle()
+                        android.widget.Toast.makeText(
+                            context,
+                            if (ok) "Saved to Gallery › Pictures › TurfBox" else "Couldn't save on this phone. Use Share instead.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.weight(1f).testTag("player_save_card"),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Save to gallery", fontWeight = FontWeight.Bold) }
+            }
             if (awards.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().testTag("player_awards"),
