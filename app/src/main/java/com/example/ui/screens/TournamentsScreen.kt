@@ -335,8 +335,7 @@ fun TournamentDetailScreen(
                 val url = com.example.data.live.TournamentWebPublisher.url(id)
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_TEXT, "${snapshot.tournament.name}: live points table and fixtures
-$url")
+                    putExtra(android.content.Intent.EXTRA_TEXT, "${snapshot.tournament.name}: live points table and fixtures: $url")
                 }
                 context.startActivity(android.content.Intent.createChooser(send, "Share tournament link"))
             }
