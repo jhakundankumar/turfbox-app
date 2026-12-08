@@ -1,0 +1,8 @@
+{
+  "name": "Remix Box Cricket Scorekeeper ",
+  "description": "Track box cricket match scores easily with this offline mobile application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
