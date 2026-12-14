@@ -77,9 +77,18 @@ class HomeViewModel(
         }
     }
 
-    fun createRematch(matchId: Long, onCreated: (Long) -> Unit) {
+    fun createRematch(
+        matchId: Long,
+        tossWinner: String? = null,
+        tossDecision: String? = null,
+        onCreated: (Long) -> Unit
+    ) {
         viewModelScope.launch {
-            val newId = repository.createRematch(matchId)
+            val newId = repository.createRematch(
+                sourceMatchId = matchId,
+                tossWinner = tossWinner,
+                tossDecision = tossDecision
+            )
             if (newId != null) {
                 onCreated(newId)
             }

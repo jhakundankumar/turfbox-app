@@ -16,11 +16,26 @@ class CloudLivePublisher(
     private val key: String = UUID.randomUUID().toString()
 ) {
 
+    data class PublishResult(
+        val success: Boolean,
+        val reports: List<String> = emptyList()
+    )
+
     val viewerUrl: String get() = "$BASE_URL/m/$broadcastId"
+
+    /** Blocking; call from Dispatchers.IO. Returns whether the push succeeded and any viewer reports. */
+    fun publishWithResult(snapshot: LiveSpectatorSnapshot): PublishResult {
+        val reports = post(LiveBroadcastCodec.encodeSnapshotJsonObject(snapshot))
+        return if (reports != null) {
+            PublishResult(success = true, reports = reports)
+        } else {
+            PublishResult(success = false)
+        }
+    }
 
     /** Blocking; call from Dispatchers.IO. Returns mistake reports viewers sent since the last push. */
     fun publish(snapshot: LiveSpectatorSnapshot): List<String> =
-        post(LiveBroadcastCodec.encodeSnapshotJsonObject(snapshot)).orEmpty()
+        publishWithResult(snapshot).reports
 
     /** Blocking; call from Dispatchers.IO. Tells web viewers the broadcast ended. */
     fun publishEnded() { post(JSONObject().put("ended", true)) }
@@ -33,8 +48,8 @@ class CloudLivePublisher(
             val conn = URL("$BASE_URL/api/match/$broadcastId").openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 5_000
-                conn.readTimeout = 5_000
+                conn.connectTimeout = 8_000
+                conn.readTimeout = 8_000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 val body = JSONObject().put("key", key).put("state", state).toString()

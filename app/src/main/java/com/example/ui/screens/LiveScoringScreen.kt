@@ -344,6 +344,7 @@ fun LiveScoringScreen(
                 ((isTrueFinalOver && !preferStandardInFinalOver) || manualChaseDramaMode)
 
             var showEditBall by remember(snapshot.match.id) { mutableStateOf(false) }
+            var showRematchTossDialog by remember(snapshot.match.id) { mutableStateOf(false) }
             val openEditBall = remember(snapshot.match.id) { { showEditBall = true } }
             androidx.compose.runtime.CompositionLocalProvider(LocalOnEditBall provides openEditBall) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -354,7 +355,7 @@ fun LiveScoringScreen(
                         onBack = onBack,
                         onShare = { shareMatchResult() },
                         onOpenFullScorecard = { onOpenFullScorecard(snapshot.match.id) },
-                        onRematch = { viewModel.createRematch(onRematchCreated) },
+                        onRematch = { showRematchTossDialog = true },
                         onUndoLastBall = {
                             triggerHaptic()
                             viewModel.undoLastBall()
@@ -1156,6 +1157,23 @@ fun LiveScoringScreen(
                             onToggleMakeLive()
                         },
                         onDismiss = { showLiveQrDialog = false }
+                    )
+                }
+
+                if (showRematchTossDialog) {
+                    RematchTossDialog(
+                        teamAName = snapshot.match.teamAName,
+                        teamBName = snapshot.match.teamBName,
+                        onConfirm = { tossWinner, tossDecision ->
+                            triggerHaptic()
+                            showRematchTossDialog = false
+                            viewModel.createRematch(
+                                tossWinner = tossWinner,
+                                tossDecision = tossDecision,
+                                onCreated = onRematchCreated
+                            )
+                        },
+                        onDismiss = { showRematchTossDialog = false }
                     )
                 }
                     }
@@ -2291,6 +2309,15 @@ private fun LiveBroadcastQrDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
+                    }
+
+                    if (activeUrl == broadcastState.cloudUrl) {
+                        Text(
+                            text = "Static live link · same URL every time you go live",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
 
                     if (copiedNotice) {

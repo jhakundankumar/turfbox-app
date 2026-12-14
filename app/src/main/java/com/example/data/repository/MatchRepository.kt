@@ -296,11 +296,22 @@ class MatchRepository(
         return matchDao.insertMatch(match)
     }
 
-    suspend fun createRematch(sourceMatchId: Long): Long? {
+    suspend fun createRematch(
+        sourceMatchId: Long,
+        tossWinner: String? = null,
+        tossDecision: String? = null
+    ): Long? {
         val old = matchDao.getMatchById(sourceMatchId) ?: return null
         val teamAPlayers = RosterSerializer.deserialize(old.teamAPlayersSerialized)
         val teamBPlayers = RosterSerializer.deserialize(old.teamBPlayersSerialized)
-        val newTossWinner = if (old.tossWinner == "A") "B" else "A"
+        val resolvedTossWinner = when (tossWinner?.uppercase()) {
+            "A", "B" -> tossWinner.uppercase()
+            else -> if (old.tossWinner == "A") "B" else "A"
+        }
+        val resolvedTossDecision = when (tossDecision?.uppercase()) {
+            "BAT", "BOWL" -> tossDecision.uppercase()
+            else -> old.tossDecision
+        }
         return createMatch(
             teamAName = old.teamAName,
             teamBName = old.teamBName,
@@ -308,8 +319,8 @@ class MatchRepository(
             teamBPlayers = teamBPlayers,
             totalOvers = old.totalOvers,
             playersPerTeam = old.playersPerTeam,
-            tossWinner = newTossWinner,
-            tossDecision = old.tossDecision,
+            tossWinner = resolvedTossWinner,
+            tossDecision = resolvedTossDecision,
             lastManStanding = old.lastManStanding,
             wideRunValue = old.wideRunValue,
             noBallRunValue = old.noBallRunValue,

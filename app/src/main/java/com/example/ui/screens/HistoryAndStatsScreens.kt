@@ -82,7 +82,7 @@ fun HistoryScreen(
     deletedMatches: List<MatchSnapshot> = emptyList(),
     onOpenLiveMatch: (Long) -> Unit,
     onOpenScorecard: (Long) -> Unit,
-    onRematch: (Long) -> Unit,
+    onRematch: (Long, String, String) -> Unit,
     onDeleteMatch: (Long) -> Unit,
     onRestoreMatch: (Long) -> Unit = {},
     onPermanentlyDeleteMatch: (Long) -> Unit = {},
@@ -95,6 +95,7 @@ fun HistoryScreen(
     var filterIdx by remember { mutableIntStateOf(0) } // 0=All, 1=Live, 2=Completed, 3=League
     var showRecycleBin by remember { mutableStateOf(false) }
     var pendingDeleteMatch by remember { mutableStateOf<MatchSnapshot?>(null) }
+    var pendingRematch by remember { mutableStateOf<MatchSnapshot?>(null) }
 
     val liveCount = remember(matches) { matches.count { !it.isMatchOver } }
     val completedCount = remember(matches) { matches.count { it.isMatchOver } }
@@ -339,7 +340,7 @@ fun HistoryScreen(
                             snapshot = snap,
                             onResume = { onOpenLiveMatch(snap.match.id) },
                             onScorecard = { onOpenScorecard(snap.match.id) },
-                            onRematch = { onRematch(snap.match.id) },
+                            onRematch = { pendingRematch = snap },
                             onDelete = { pendingDeleteMatch = snap }
                         )
                     }
@@ -351,7 +352,7 @@ fun HistoryScreen(
                             snapshot = snap,
                             onResume = { onOpenLiveMatch(snap.match.id) },
                             onScorecard = { onOpenScorecard(snap.match.id) },
-                            onRematch = { onRematch(snap.match.id) },
+                            onRematch = { pendingRematch = snap },
                             onDelete = { pendingDeleteMatch = snap }
                         )
                     }
@@ -363,7 +364,7 @@ fun HistoryScreen(
                             snapshot = snap,
                             onResume = { onOpenLiveMatch(snap.match.id) },
                             onScorecard = { onOpenScorecard(snap.match.id) },
-                            onRematch = { onRematch(snap.match.id) },
+                            onRematch = { pendingRematch = snap },
                             onDelete = { pendingDeleteMatch = snap }
                         )
                     }
@@ -380,6 +381,18 @@ fun HistoryScreen(
                 pendingDeleteMatch = null
             },
             onDismiss = { pendingDeleteMatch = null }
+        )
+    }
+
+    pendingRematch?.let { snap ->
+        RematchTossDialog(
+            teamAName = snap.match.teamAName,
+            teamBName = snap.match.teamBName,
+            onConfirm = { tossWinner, tossDecision ->
+                pendingRematch = null
+                onRematch(snap.match.id, tossWinner, tossDecision)
+            },
+            onDismiss = { pendingRematch = null }
         )
     }
 

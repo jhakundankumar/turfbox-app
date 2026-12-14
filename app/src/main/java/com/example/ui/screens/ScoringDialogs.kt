@@ -62,11 +62,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlin.random.Random
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ExtraType
@@ -1558,5 +1561,232 @@ fun AddBatterToCreaseDialog(
         }
     )
 }
+
+@Composable
+fun RematchTossDialog(
+    teamAName: String,
+    teamBName: String,
+    onConfirm: (tossWinner: String, tossDecision: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scoreColors = LocalTurfScoreColors.current
+    var selectedWinner by remember(teamAName, teamBName) { mutableStateOf<String?>(null) }
+    var selectedDecision by remember(teamAName, teamBName) { mutableStateOf<String?>(null) }
+    var coinLabel by remember(teamAName, teamBName) { mutableStateOf<String?>(null) }
+    var coinFace by remember(teamAName, teamBName) { mutableStateOf("H") }
+
+    val canConfirm = selectedWinner != null && selectedDecision != null
+    val battingFirstName = remember(selectedWinner, selectedDecision, teamAName, teamBName) {
+        val winner = selectedWinner ?: return@remember null
+        val decision = selectedDecision ?: return@remember null
+        val winnerIsA = winner == "A"
+        val teamABatsFirst = (winnerIsA && decision == "BAT") || (!winnerIsA && decision == "BOWL")
+        if (teamABatsFirst) teamAName else teamBName
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Rematch Toss",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = "$teamAName vs $teamBName",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scoreColors.limeAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFFE57F), Color(0xFFFFB63B), Color(0xFFB36B00))
+                                )
+                            )
+                            .clickable {
+                                val isHeads = Random.nextBoolean()
+                                coinFace = if (isHeads) "H" else "T"
+                                val winningKey = if (isHeads) "A" else "B"
+                                val winningTeam = if (isHeads) teamAName else teamBName
+                                selectedWinner = winningKey
+                                coinLabel = "${if (isHeads) "HEADS" else "TAILS"} · $winningTeam won toss"
+                            }
+                            .testTag("rematch_flip_coin_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = coinFace,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = BarlowCondensedFontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 26.sp
+                            ),
+                            color = Color(0xFF2B1900)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Toss won by",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = coinLabel ?: "Tap coin to flip or pick a team below",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scoreColors.amberAccent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("A" to teamAName, "B" to teamBName).forEach { (key, name) ->
+                        val selected = selectedWinner == key
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    selectedWinner = key
+                                    coinLabel = "$name won toss"
+                                }
+                                .testTag("rematch_toss_winner_$key"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                if (selected) 1.5.dp else 1.dp,
+                                if (selected) scoreColors.limeAccent else scoreColors.surfaceBorder
+                            )
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) scoreColors.limeAccent else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Elected to",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("BAT" to "Bat first", "BOWL" to "Bowl first").forEach { (dec, label) ->
+                        val selected = selectedDecision == dec
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { selectedDecision = dec }
+                                .testTag("rematch_toss_decision_$dec"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) scoreColors.limeAccent else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) scoreColors.limeAccent else scoreColors.surfaceBorder
+                            )
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) scoreColors.onLimeAccent else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (battingFirstName != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = scoreColors.amberContainer,
+                        border = BorderStroke(1.dp, scoreColors.amberAccent.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "$battingFirstName will bat first",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val winner = selectedWinner ?: return@Button
+                    val decision = selectedDecision ?: return@Button
+                    onConfirm(winner, decision)
+                },
+                enabled = canConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = scoreColors.limeAccent,
+                    contentColor = scoreColors.onLimeAccent
+                ),
+                modifier = Modifier.testTag("confirm_rematch_toss_button")
+            ) {
+                Text("Start Rematch", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_rematch_toss_button")
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
 
 

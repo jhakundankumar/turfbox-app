@@ -78,7 +78,7 @@ fun ScorecardScreen(
     currentTheme: AppThemeMode,
     onSelectTheme: (AppThemeMode) -> Unit,
     onBack: () -> Unit,
-    onRematch: () -> Unit
+    onRematch: (tossWinner: String, tossDecision: String) -> Unit
 ) {
     val context = LocalContext.current
     val scoreColors = LocalTurfScoreColors.current
@@ -86,6 +86,7 @@ fun ScorecardScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedInningsIdx by rememberSaveable { mutableIntStateOf(0) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showRematchTossDialog by remember { mutableStateOf(false) }
 
     val primaryTabs = listOf("Scorecard", "Insights", "Overs", "Squads", "Info")
 
@@ -251,7 +252,7 @@ fun ScorecardScreen(
                                 }
                                 item(key = "rematch_cta") {
                                     Button(
-                                        onClick = onRematch,
+                                        onClick = { showRematchTossDialog = true },
                                         shape = RoundedCornerShape(16.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = scoreColors.limeAccent,
@@ -353,6 +354,18 @@ fun ScorecardScreen(
                     currentTheme = currentTheme,
                     onSelectTheme = onSelectTheme,
                     onDismiss = { showThemeDialog = false }
+                )
+            }
+
+            if (showRematchTossDialog) {
+                RematchTossDialog(
+                    teamAName = snapshot.match.teamAName,
+                    teamBName = snapshot.match.teamBName,
+                    onConfirm = { tossWinner, tossDecision ->
+                        showRematchTossDialog = false
+                        onRematch(tossWinner, tossDecision)
+                    },
+                    onDismiss = { showRematchTossDialog = false }
                 )
             }
         }

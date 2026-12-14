@@ -95,6 +95,11 @@ class ChangeBatterTest {
         override suspend fun deleteAllBalls() {
             balls.clear()
         }
+
+        override suspend fun setShotZone(ballId: Long, zone: Int) {
+            val idx = balls.indexOfFirst { it.id == ballId }
+            if (idx >= 0) balls[idx] = balls[idx].copy(shotZone = zone)
+        }
     }
 
     private class EmptyProfileDao : PlayerProfileDao {

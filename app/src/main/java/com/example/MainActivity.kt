@@ -178,10 +178,10 @@ fun TurfBoxApp(
         MatchRepository(db.matchDao(), db.playerProfileDao(), db.savedTeamDao(), db.tournamentDao())
     }
     val broadcastManager = remember(context, repository) {
-        LiveBroadcastManager(context.applicationContext, repository)
+        LiveBroadcastManager.getInstance(context.applicationContext, repository)
     }
-    DisposableEffect(broadcastManager) {
-        onDispose { broadcastManager.stopBroadcast() }
+    LaunchedEffect(broadcastManager) {
+        broadcastManager.restoreIfNeeded()
     }
     val broadcastState by broadcastManager.state.collectAsStateWithLifecycle()
 
@@ -293,8 +293,12 @@ fun TurfBoxApp(
                             deletedMatches = homeUiState.deletedMatches,
                             onOpenLiveMatch = { matchId -> navController.navigate(Routes.scoring(matchId)) },
                             onOpenScorecard = { matchId -> navController.navigate(Routes.scorecard(matchId)) },
-                            onRematch = { matchId ->
-                                homeViewModel.createRematch(matchId) { newId ->
+                            onRematch = { matchId, tossWinner, tossDecision ->
+                                homeViewModel.createRematch(
+                                    matchId = matchId,
+                                    tossWinner = tossWinner,
+                                    tossDecision = tossDecision
+                                ) { newId ->
                                     navController.navigate(Routes.scoring(newId))
                                 }
                             },
@@ -511,8 +515,11 @@ fun TurfBoxApp(
                             currentTheme = currentTheme,
                             onSelectTheme = onSelectTheme,
                             onBack = { navController.popBackStack() },
-                            onRematch = {
-                                scoringViewModel.createRematch { newId ->
+                            onRematch = { tossWinner, tossDecision ->
+                                scoringViewModel.createRematch(
+                                    tossWinner = tossWinner,
+                                    tossDecision = tossDecision
+                                ) { newId ->
                                     navController.navigate(Routes.scoring(newId)) {
                                         popUpTo(Routes.HOME) { inclusive = false }
                                     }

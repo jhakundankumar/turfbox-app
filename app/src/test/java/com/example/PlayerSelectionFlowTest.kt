@@ -96,6 +96,11 @@ class PlayerSelectionFlowTest {
         override suspend fun deleteAllBalls() {
             balls.clear()
         }
+
+        override suspend fun setShotZone(ballId: Long, zone: Int) {
+            val idx = balls.indexOfFirst { it.id == ballId }
+            if (idx >= 0) balls[idx] = balls[idx].copy(shotZone = zone)
+        }
     }
 
     private class EmptyProfileDao : PlayerProfileDao {
@@ -438,4 +443,67 @@ class PlayerSelectionFlowTest {
         assertEquals(7, afterAdd.match.playersPerTeam)
         assertTrue("Late Joiner" in afterAdd.activeInnings.battingRoster)
     }
+
+    @Test
+    fun rematchAppliesExplicitTossSelection() = runTest {
+        val dao = InMemoryMatchDao()
+        val repo = MatchRepository(dao, EmptyProfileDao(), EmptySavedTeamDao(), InMemoryTournamentDao())
+
+        val sourceId = repo.createMatch(
+            teamAName = "Turf Strikers",
+            teamBName = "Box Royals",
+            teamAPlayers = listOf("A1", "A2", "A3"),
+            teamBPlayers = listOf("B1", "B2", "B3"),
+            totalOvers = 4,
+            playersPerTeam = 3,
+            tossWinner = "A",
+            tossDecision = "BAT",
+            lastManStanding = true,
+            wideRunValue = 1,
+            noBallRunValue = 1,
+            reballOnWide = true,
+            reballOnNoBall = true,
+            wicketPenaltyRuns = 0,
+            opener1 = "A1",
+            opener2 = "A2",
+            openingBowler = "B1"
+        )
+
+        val rematchId = repo.createRematch(
+            sourceMatchId = sourceId,
+            tossWinner = "A",
+            tossDecision = "BOWL"
+        )
+        assertNotNull(rematchId)
+        val rematch = dao.getMatchById(rematchId!!)!!
+        assertEquals("A", rematch.tossWinner)
+        assertEquals("BOWL", rematch.tossDecision)
+
+        val snap = CricketEngine.computeMatchSnapshot(rematch, emptyList())
+        assertEquals("Box Royals", snap.innings1.battingTeamName)
+        assertEquals("Turf Strikers", snap.innings1.bowlingTeamName)
+        assertTrue(snap.innings1.needsOpeningSelection)
+    }
+
+    @Test
+    fun staticBroadcastIdStaysConstantAcrossRestarts() {
+        val staticId = "STATIC99"
+        val firstServer = com.example.data.live.LiveMatchHostServer(
+            enableUdpDiscovery = false,
+            enableNsd = false,
+            broadcastId = staticId
+        )
+        val secondServer = com.example.data.live.LiveMatchHostServer(
+            enableUdpDiscovery = false,
+            enableNsd = false,
+            broadcastId = staticId
+        )
+        assertEquals(staticId, firstServer.broadcastId)
+        assertEquals(staticId, secondServer.broadcastId)
+        assertEquals(
+            com.example.data.live.CloudLivePublisher(firstServer.broadcastId, "secret-1").viewerUrl,
+            com.example.data.live.CloudLivePublisher(secondServer.broadcastId, "secret-1").viewerUrl
+        )
+    }
 }
+

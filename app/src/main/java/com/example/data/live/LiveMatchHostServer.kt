@@ -37,6 +37,7 @@ class LiveMatchHostServer(
     private val preferredPort: Int = LiveNetworkConfig.PREFERRED_WS_PORT,
     private val enableUdpDiscovery: Boolean = true,
     private val enableNsd: Boolean = true,
+    val broadcastId: String = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(),
     private val onViewerCountChanged: (Int) -> Unit = {}
 ) {
     private val running = AtomicBoolean(false)
@@ -48,8 +49,6 @@ class LiveMatchHostServer(
     private var udpSocket: DatagramSocket? = null
     private var nsdManager: NsdManager? = null
     private var nsdRegListener: NsdManager.RegistrationListener? = null
-
-    val broadcastId: String = UUID.randomUUID().toString().take(8).uppercase()
 
     @Volatile
     var boundPort: Int = 0
