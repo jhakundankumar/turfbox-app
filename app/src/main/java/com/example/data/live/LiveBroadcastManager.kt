@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -118,6 +119,8 @@ class LiveBroadcastManager(
 
     fun toggleLiveForMatch(matchId: Long) {
         val current = _state.value
+        // ponytail: a second tap while still starting used to cancel and restart the broadcast
+        if (!current.isLive && observerJob?.isActive == true) return
         if (current.isLive && current.matchId == matchId) {
             stopBroadcast(clearPersistedActiveMatch = true, notifyCloudEnded = true)
         } else {
@@ -160,7 +163,7 @@ class LiveBroadcastManager(
                 context = appContext,
                 broadcastId = identity.broadcastId,
                 onViewerCountChanged = { count ->
-                    _state.value = _state.value.copy(viewerCount = count)
+                    _state.update { it.copy(viewerCount = count) }
                 }
             )
             val initialDto = LiveBroadcastCodec.fromMatchSnapshot(
@@ -193,9 +196,9 @@ class LiveBroadcastManager(
                         val result = cloudPublisher.publishWithResult(snap)
                         if (result.success) {
                             if (result.reports.isNotEmpty()) {
-                                _state.value = _state.value.copy(
-                                    viewerReports = (_state.value.viewerReports + result.reports).distinct()
-                                )
+                                _state.update { it.copy(
+                                    viewerReports = (it.viewerReports + result.reports).distinct()
+                                ) }
                             }
                             // Gentle keepalive: refreshes server state, pulls viewer reports, and keeps LAN IPs fresh.
                             delay(15_000L)
@@ -220,13 +223,13 @@ class LiveBroadcastManager(
             p2pStatusJob?.cancel()
             p2pStatusJob = scope.launch {
                 broadcaster.status.collectLatest { p2p ->
-                    _state.value = _state.value.copy(
+                    _state.update { it.copy(
                         hostAddresses = buildHostAddressList(p2p.groupOwnerIp),
                         p2pActive = p2p.isActive,
                         p2pPermissionMissing = p2p.permissionMissing,
                         p2pStatusText = p2p.statusText,
                         p2pGroupName = p2p.groupName
-                    )
+                    ) }
                 }
             }
 
@@ -264,16 +267,16 @@ class LiveBroadcastManager(
                 server?.updateSnapshot(dto)
                 broadcaster.updateSnapshot(dto)
                 enqueueCloudPush(dto)
-                _state.value = _state.value.copy(
+                _state.update { it.copy(
                     hostAddresses = buildHostAddressList(broadcaster.status.value.groupOwnerIp),
                     viewerCount = server?.viewerCount ?: 0
-                )
+                ) }
             }
         }
     }
 
     fun clearViewerReports() {
-        _state.value = _state.value.copy(viewerReports = emptyList())
+        _state.update { it.copy(viewerReports = emptyList()) }
     }
 
     fun stopBroadcast(
@@ -308,13 +311,10 @@ class LiveBroadcastManager(
     }
 
     private fun refreshHostAddresses() {
-        val current = _state.value
-        if (!current.isLive) return
         val p2pIp = p2pBroadcaster?.status?.value?.groupOwnerIp
         val addrs = buildHostAddressList(p2pIp)
-        if (addrs != current.hostAddresses) {
-            _state.value = current.copy(hostAddresses = addrs)
-        }
+        // ponytail: atomic update; read-then-write from several IO coroutines used to drop isLive=true
+        _state.update { cur -> if (cur.isLive) cur.copy(hostAddresses = addrs) else cur }
     }
 
     private fun registerNetworkMonitor() {
