@@ -1568,7 +1568,8 @@ fun RematchTossDialog(
     teamBName: String,
     onConfirm: (tossWinner: String, tossDecision: String) -> Unit,
     onDismiss: () -> Unit,
-    title: String = "Rematch Toss"
+    title: String = "Rematch Toss",
+    confirmLabel: String = "Start Rematch"
 ) {
     val scoreColors = LocalTurfScoreColors.current
     var selectedWinner by remember(teamAName, teamBName) { mutableStateOf<String?>(null) }
@@ -1775,7 +1776,7 @@ fun RematchTossDialog(
                 ),
                 modifier = Modifier.testTag("confirm_rematch_toss_button")
             ) {
-                Text("Start Rematch", fontWeight = FontWeight.Bold)
+                Text(confirmLabel, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

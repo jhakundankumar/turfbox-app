@@ -930,6 +930,7 @@ fun LiveScoringScreen(
                             teamAName = snapshot.match.teamAName,
                             teamBName = snapshot.match.teamBName,
                             title = "Toss",
+                            confirmLabel = "Done",
                             onConfirm = { winner, decision ->
                                 viewModel.setToss(winner, decision)
                                 scheduledTossDone = true
