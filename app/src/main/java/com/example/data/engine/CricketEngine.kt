@@ -180,15 +180,17 @@ object CricketEngine {
         activeNonStrikerOverride: String,
         activeBowlerOverride: String
     ): InningsState {
+        // ponytail: teams may be unequal; the batting side's own roster decides all-out
+        val teamSize = if (battingRoster.size >= 2) minOf(match.playersPerTeam, battingRoster.size) else match.playersPerTeam
         val maxWickets = if (match.lastManStanding) {
-            match.playersPerTeam.coerceAtLeast(1)
+            teamSize.coerceAtLeast(1)
         } else {
-            (match.playersPerTeam - 1).coerceAtLeast(1)
+            (teamSize - 1).coerceAtLeast(1)
         }
 
         val batterOrder = LinkedHashSet<String>()
         if (opener1.isNotBlank()) batterOrder.add(opener1)
-        if (opener2.isNotBlank() && match.playersPerTeam > 1) batterOrder.add(opener2)
+        if (opener2.isNotBlank() && teamSize > 1) batterOrder.add(opener2)
 
         val batterRuns = mutableMapOf<String, Int>()
         val batterBalls = mutableMapOf<String, Int>()
@@ -199,7 +201,7 @@ object CricketEngine {
         val batterDidBat = mutableMapOf<String, Boolean>()
 
         if (opener1.isNotBlank()) batterDidBat[opener1] = true
-        if (opener2.isNotBlank() && match.playersPerTeam > 1) batterDidBat[opener2] = true
+        if (opener2.isNotBlank() && teamSize > 1) batterDidBat[opener2] = true
 
         val bowlerOrder = LinkedHashSet<String>()
         if (openingBowler.isNotBlank()) bowlerOrder.add(openingBowler)
@@ -462,11 +464,11 @@ object CricketEngine {
         var nonStriker = if (activeNonStrikerOverride.isNotBlank()) {
             activeNonStrikerOverride
         } else {
-            lastBall?.afterNonStrikerName ?: if (match.playersPerTeam > 1) opener2 else ""
+            lastBall?.afterNonStrikerName ?: if (teamSize > 1) opener2 else ""
         }
 
         val isLastManActive = match.lastManStanding &&
-            totalWickets == (match.playersPerTeam - 1) &&
+            totalWickets == (teamSize - 1) &&
             totalWickets < maxWickets
 
         if (isLastManActive) {
@@ -544,7 +546,7 @@ object CricketEngine {
         val targetReached = targetToChase != null && totalRuns >= targetToChase
         val isCompleted = isDeclared || oversFinished || allOut || targetReached
 
-        val requiresNonStriker = match.playersPerTeam > 1 && !isLastManActive
+        val requiresNonStriker = teamSize > 1 && !isLastManActive
         val needsOpeningSelection = !isCompleted &&
             balls.isEmpty() &&
             (striker.isBlank() || (requiresNonStriker && nonStriker.isBlank()) || currentBowler.isBlank())

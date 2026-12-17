@@ -1000,7 +1000,7 @@ fun LiveScoringScreen(
                     val isLastWicket = nextWicketNumber >= active.maxWickets
                     val entersLastMan = snapshot.match.lastManStanding &&
                         !isLastWicket &&
-                        nextWicketNumber == (snapshot.match.playersPerTeam - 1)
+                        nextWicketNumber == (active.maxWickets - 1)
                     val dismissedNames = active.batters.filter { it.isOut }.map { it.name }.toSet()
                     WicketDialog(
                         striker = active.striker,

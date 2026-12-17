@@ -472,7 +472,7 @@ class MatchRepository(
                 if (afterNonStriker == actualDismissed) afterNonStriker = ""
                 declareCurrentInnings = true
             } else {
-                val entersLastMan = match.lastManStanding && newWicketsCount == (match.playersPerTeam - 1)
+                val entersLastMan = match.lastManStanding && newWicketsCount == (innings.maxWickets - 1)
                 val allOut = newWicketsCount >= innings.maxWickets
 
                 if (allOut) {

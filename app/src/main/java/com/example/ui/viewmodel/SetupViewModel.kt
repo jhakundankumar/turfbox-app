@@ -240,12 +240,9 @@ class SetupViewModel(
                 syncOpeners(next)
             } else if (currentList.size < 15) {
                 currentList.add(clean)
-                val newSize = currentList.size
-                val otherList = resizeRoster(
-                    if (isTeamA) cur.teamBPlayers else cur.teamAPlayers,
-                    newSize,
-                    if (isTeamA) "Royal" else "Striker"
-                )
+                val newSize = maxOf(currentList.size, cur.playersPerTeam)
+                // ponytail: teams can be unequal, so the other side is left as it is
+                val otherList = if (isTeamA) cur.teamBPlayers else cur.teamAPlayers
                 val next = if (isTeamA) {
                     cur.copy(playersPerTeam = newSize, playersInput = newSize.toString(), teamAPlayers = currentList, teamBPlayers = otherList)
                 } else {
@@ -408,14 +405,15 @@ class SetupViewModel(
         val resolvedPlayers = cur.playersInput.toIntOrNull()?.coerceIn(2, 15) ?: cur.playersPerTeam
         val resolvedMasterOvers = cur.masterOversInput.toIntOrNull()?.coerceIn(0, 2) ?: 0
         val resolvedWicketDeduction = cur.masterOverWicketDeductionInput.toIntOrNull()?.coerceIn(0, 50) ?: 0
-        val resizedA = resizeRoster(cur.teamAPlayers, resolvedPlayers, "Striker")
+        val keep = setOf(cur.opener1, cur.opener2, cur.openingBowler)
+        val resizedA = dropPlaceholders(resizeRoster(cur.teamAPlayers, resolvedPlayers, "Striker"), "Striker", keep)
             .mapIndexed { idx, name -> name.trim().ifBlank { "Player A${idx + 1}" } }
-        val resizedB = resizeRoster(cur.teamBPlayers, resolvedPlayers, "Royal")
+        val resizedB = dropPlaceholders(resizeRoster(cur.teamBPlayers, resolvedPlayers, "Royal"), "Royal", keep)
             .mapIndexed { idx, name -> name.trim().ifBlank { "Player B${idx + 1}" } }
         val cleanState = syncOpeners(
             cur.copy(
                 totalOvers = resolvedOvers,
-                playersPerTeam = resolvedPlayers,
+                playersPerTeam = maxOf(resizedA.size, resizedB.size),
                 masterOversCount = resolvedMasterOvers,
                 masterOversInput = resolvedMasterOvers.toString(),
                 masterOverWicketDeduction = resolvedWicketDeduction,
@@ -457,6 +455,13 @@ class SetupViewModel(
             )
             onMatchCreated(matchId)
         }
+    }
+
+    /** Unequal teams: once a side has 2+ real names, its unfilled "Striker 4"-style slots are dropped. */
+    private fun dropPlaceholders(list: List<String>, prefix: String, keep: Set<String>): List<String> {
+        val dummy = Regex("^$prefix \\d+$")
+        val real = list.filter { it.isNotBlank() && !dummy.matches(it.trim()) }
+        return if (real.size >= 2) list.filter { it in real || (it.isNotBlank() && it in keep) } else list
     }
 
     private fun resizeRoster(current: List<String>, targetSize: Int, prefix: String): List<String> {
