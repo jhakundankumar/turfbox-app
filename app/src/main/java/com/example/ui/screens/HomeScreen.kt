@@ -88,8 +88,10 @@ fun HomeScreen(
 ) {
     val scoreColors = LocalTurfScoreColors.current
     val activeLiveMatch = uiState.liveMatches.firstOrNull()
+    val upcomingMatches = uiState.allMatches
+        .filter { it.match.status == "SCHEDULED" && it.match.tournamentId == null }
     val recentMatches = uiState.allMatches
-        .filter { it.match.id != activeLiveMatch?.match?.id }
+        .filter { it.match.id != activeLiveMatch?.match?.id && it.match.status != "SCHEDULED" }
         .take(4)
 
     Box(
@@ -363,6 +365,20 @@ fun HomeScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+            }
+
+            if (upcomingMatches.isNotEmpty()) {
+                item(key = "upcoming_header") {
+                    Text(
+                        text = "Upcoming · tap to toss & start",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                items(upcomingMatches, key = { "up_${it.match.id}" }) { snap ->
+                    CompactMatchSummaryCard(snapshot = snap, onClick = { onOpenLiveMatch(snap.match.id) })
                 }
             }
 

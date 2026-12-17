@@ -399,7 +399,7 @@ class SetupViewModel(
         _state.update { it.copy(openingBowler = name) }
     }
 
-    fun startMatch(onMatchCreated: (Long) -> Unit) {
+    fun startMatch(schedule: Boolean = false, onMatchCreated: (Long) -> Unit) {
         val cur = _state.value
         val resolvedOvers = cur.oversInput.toIntOrNull()?.coerceIn(1, 50) ?: cur.totalOvers
         val resolvedPlayers = cur.playersInput.toIntOrNull()?.coerceIn(2, 15) ?: cur.playersPerTeam
@@ -453,6 +453,7 @@ class SetupViewModel(
                 allowRetire = cleanState.allowRetire,
                 matchTitle = cleanState.matchTitle
             )
+            if (schedule) repository.markScheduled(matchId)
             onMatchCreated(matchId)
         }
     }

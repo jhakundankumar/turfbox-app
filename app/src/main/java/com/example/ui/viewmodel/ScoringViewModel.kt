@@ -160,6 +160,10 @@ class ScoringViewModel(
         }
     }
 
+    fun setToss(tossWinner: String, tossDecision: String) {
+        viewModelScope.launch { repository.setToss(matchId, tossWinner, tossDecision) }
+    }
+
     fun startFirstInnings(opener1: String, opener2: String, openingBowler: String) {
         viewModelScope.launch {
             repository.startFirstInnings(matchId, opener1, opener2, openingBowler)

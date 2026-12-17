@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
+import android.widget.Toast
 import androidx.compose.material3.AlertDialog
 import com.example.ui.theme.playBorder
 import com.example.ui.theme.playPressable
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +100,7 @@ fun MatchSetupScreen(
 ) {
     val scoreColors = LocalTurfScoreColors.current
     val currentTheme = LocalAppThemeMode.current
+    val context = LocalContext.current
     var step by rememberSaveable { mutableIntStateOf(0) } // 0 = Page 9 Rules, 1 = Page 10 Squads, Toss & Openers
 
     if (step > 0) {
@@ -169,7 +172,13 @@ fun MatchSetupScreen(
                     savedProfiles = savedProfiles,
                     savedTeams = savedTeams,
                     viewModel = viewModel,
-                    onStartMatch = { viewModel.startMatch(onMatchCreated) },
+                    onStartMatch = { viewModel.startMatch(onMatchCreated = onMatchCreated) },
+                    onScheduleMatch = {
+                        viewModel.startMatch(schedule = true) {
+                            Toast.makeText(context, "Match scheduled. Find it under Upcoming on Home.", Toast.LENGTH_SHORT).show()
+                            onBack()
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -679,6 +688,7 @@ private fun SetupSquadsAndTossStep(
     savedTeams: List<SavedTeamEntity>,
     viewModel: SetupViewModel,
     onStartMatch: () -> Unit,
+    onScheduleMatch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scoreColors = LocalTurfScoreColors.current
@@ -988,12 +998,20 @@ private fun SetupSquadsAndTossStep(
         }
 
         // Fixed Bottom Bright Lime "Play ball →" CTA
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            OutlinedButton(
+                onClick = onScheduleMatch,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().testTag("setup_schedule_match_button")
+            ) {
+                Text("Schedule for later · toss when it starts", fontWeight = FontWeight.Bold)
+            }
             Button(
                 onClick = onStartMatch,
                 shape = RoundedCornerShape(18.dp),

@@ -209,6 +209,8 @@ class MatchRepository(
         val existing = saved?.let { RosterSerializer.deserialize(it.playersSerialized) }.orEmpty()
         return if (existing.size >= count) {
             existing.take(count)
+        } else if (existing.size >= 2) {
+            existing // ponytail: real squad shorter than the format plays as-is, no dummy names
         } else {
             val shortPrefix = teamName.split(" ").firstOrNull()?.take(8) ?: "Player"
             existing + List(count - existing.size) { "$shortPrefix ${existing.size + it + 1}" }
@@ -877,6 +879,26 @@ class MatchRepository(
                 resultSummary = finalSnap.resultText
             )
         )
+    }
+
+    /** Parks a freshly created match as SCHEDULED; toss and openers are picked when it is opened. */
+    suspend fun markScheduled(matchId: Long) {
+        val m = matchDao.getMatchById(matchId) ?: return
+        matchDao.updateMatch(
+            m.copy(
+                status = "SCHEDULED",
+                inn1Opener1 = "", inn1Opener2 = "", inn1OpeningBowler = "",
+                activeStriker = "", activeNonStriker = "", activeBowler = "",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** Toss for a scheduled match; ignored once balls are bowled. */
+    suspend fun setToss(matchId: Long, tossWinner: String, tossDecision: String) {
+        val m = matchDao.getMatchById(matchId) ?: return
+        if (m.status != "SCHEDULED" || matchDao.getBallsForMatch(matchId).isNotEmpty()) return
+        matchDao.updateMatch(m.copy(tossWinner = tossWinner, tossDecision = tossDecision, updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun startFirstInnings(

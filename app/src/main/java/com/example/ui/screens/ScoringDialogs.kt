@@ -1567,7 +1567,8 @@ fun RematchTossDialog(
     teamAName: String,
     teamBName: String,
     onConfirm: (tossWinner: String, tossDecision: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = "Rematch Toss"
 ) {
     val scoreColors = LocalTurfScoreColors.current
     var selectedWinner by remember(teamAName, teamBName) { mutableStateOf<String?>(null) }
@@ -1590,7 +1591,7 @@ fun RematchTossDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Rematch Toss",
+                    text = title,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(

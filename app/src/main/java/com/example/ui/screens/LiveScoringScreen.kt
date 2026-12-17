@@ -345,6 +345,7 @@ fun LiveScoringScreen(
 
             var showEditBall by remember(snapshot.match.id) { mutableStateOf(false) }
             var showRematchTossDialog by remember(snapshot.match.id) { mutableStateOf(false) }
+            var scheduledTossDone by remember(snapshot.match.id) { mutableStateOf(false) }
             val openEditBall = remember(snapshot.match.id) { { showEditBall = true } }
             androidx.compose.runtime.CompositionLocalProvider(LocalOnEditBall provides openEditBall) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -920,6 +921,21 @@ fun LiveScoringScreen(
                                 onDismiss = { showStartSecondInningsDialog = false }
                             )
                         }
+                    } else if (
+                        active.needsOpeningSelection && active.inningsNumber == 1 &&
+                        snapshot.match.status == "SCHEDULED" && !scheduledTossDone
+                    ) {
+                        // Scheduled match: toss first, then openers for whoever bats.
+                        RematchTossDialog(
+                            teamAName = snapshot.match.teamAName,
+                            teamBName = snapshot.match.teamBName,
+                            title = "Toss",
+                            onConfirm = { winner, decision ->
+                                viewModel.setToss(winner, decision)
+                                scheduledTossDone = true
+                            },
+                            onDismiss = onBack
+                        )
                     } else if (active.needsOpeningSelection) {
                         StartFirstInningsDialog(
                             inningsNumber = active.inningsNumber,
