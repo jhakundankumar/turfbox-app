@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -206,11 +205,6 @@ fun ScoredElsewhereScreen(
     val match = snapshot.match
     val inn = snapshot.activeInnings
     val scheduled = match.status == "SCHEDULED"
-
-    DisposableEffect(sync) {
-        sync.watching = true
-        onDispose { sync.watching = false }
-    }
 
     Column(
         modifier = Modifier

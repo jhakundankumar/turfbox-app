@@ -293,9 +293,9 @@ class PhoneSync private constructor(context: Context) {
     private var error = ""
     private var syncedAt = 0L
 
-    /** True while the user looks at a match another phone is scoring: check more often. */
+    /** True while a match is open: check more often, so a take-over on the other phone shows at once. */
     @Volatile
-    var watching = false
+    var matchOpen = false
 
     private val _ui = MutableStateFlow(uiOf(group, null))
     val ui: StateFlow<PhoneSyncUi> = _ui.asStateFlow()
@@ -378,7 +378,7 @@ class PhoneSync private constructor(context: Context) {
             }
             while (true) {
                 sync(create = false)
-                withTimeoutOrNull(if (watching) 4_000L else 20_000L) { wake.receive() }
+                withTimeoutOrNull(if (matchOpen) 4_000L else 20_000L) { wake.receive() }
             }
         }
     }

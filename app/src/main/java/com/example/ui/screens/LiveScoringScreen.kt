@@ -229,6 +229,10 @@ fun LiveScoringScreen(
 
             val phoneSync = remember(context) { com.example.data.sync.PhoneSync.get(context) }
             val syncUi by phoneSync.ui.collectAsState()
+            DisposableEffect(phoneSync) {
+                phoneSync.matchOpen = true
+                onDispose { phoneSync.matchOpen = false }
+            }
             if (syncUi.isScoredElsewhere(snapshot.match)) {
                 ScoredElsewhereScreen(
                     snapshot = snapshot,
