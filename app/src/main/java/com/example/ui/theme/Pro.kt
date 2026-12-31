@@ -93,16 +93,16 @@ val ProDark = ProTokens(
 )
 
 val ProLight = ProTokens(
-    surface = Color(0xFFF3F5F3),
+    surface = Color(0xFFECF0ED),
     surfaceSecondary = Color(0xFFFFFFFF),
-    surfaceRaised = Color(0xFFE8ECE9),
+    surfaceRaised = Color(0xFFE1E7E3),
     textPrimary = Color(0xFF101613),
-    textSecondary = Color(0xFF55635B),
-    border = Color(0xFFD7DDD9),
+    textSecondary = Color(0xFF4F5D55),
+    border = Color(0xFFC5CEC8),
     accent = Color(0xFF0E6B38),
     accentForeground = Color(0xFFFFFFFF),
     success = Color(0xFF1A7A45),
-    warning = Color(0xFF855600),
+    warning = Color(0xFF7D5100),
     error = Color(0xFFB3203A),
     errorForeground = Color(0xFFFFFFFF),
     live = Color(0xFFB93A20),
@@ -228,9 +228,14 @@ val ProTypography = Typography(
 
 // ---- Shared component tweaks --------------------------------------------
 
-/** Pro cards have no outline unless it carries meaning (selected, warning...). */
+/** Thin edge for white cards and keys on the light background; dark needs none. */
+@Composable
+fun proEdge(): BorderStroke? = if (isSystemInDarkTheme()) null else BorderStroke(1.dp, pro.border)
+
+/** Pro cards have no outline in dark unless it carries meaning (selected, warning...). */
 @Composable
 internal fun proCardBorder(border: BorderStroke?): BorderStroke? {
+    if (!isSystemInDarkTheme()) return border
     val plain = LocalTurfScoreColors.current.surfaceBorder
     return border?.takeUnless { (it.brush as? SolidColor)?.value == plain }
 }

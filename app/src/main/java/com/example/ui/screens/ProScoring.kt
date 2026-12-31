@@ -54,6 +54,7 @@ import com.example.ui.theme.ProSpace
 import com.example.ui.theme.ProType
 import com.example.ui.theme.Text
 import com.example.ui.theme.pro
+import com.example.ui.theme.proEdge
 import java.util.Locale
 
 // Live scoring in the Pro theme. State, dialogs and the scoring calls stay in LiveScoringScreen.
@@ -368,7 +369,7 @@ private fun RowScope.Key(
             .testTag(tag),
         shape = ProKeyShape,
         color = fill,
-        border = outline?.let { BorderStroke(1.dp, it) }
+        border = outline?.let { BorderStroke(1.dp, it) } ?: if (fill == pro.surfaceSecondary) proEdge() else null
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (icon != null) {

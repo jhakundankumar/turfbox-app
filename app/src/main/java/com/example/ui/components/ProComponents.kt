@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import com.example.ui.theme.ProSpace
 import com.example.ui.theme.ProType
 import com.example.ui.theme.Text
 import com.example.ui.theme.pro
+import com.example.ui.theme.proEdge
 import java.util.Locale
 
 // Building blocks of the Pro theme. Only call these from a Pro branch.
@@ -58,7 +60,7 @@ fun ProSectionTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ProCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = ProCardShape, color = pro.surfaceSecondary, contentColor = pro.textPrimary) {
+    Surface(modifier.fillMaxWidth(), shape = ProCardShape, color = pro.surfaceSecondary, contentColor = pro.textPrimary, border = proEdge()) {
         Column(content = content)
     }
 }
@@ -130,6 +132,7 @@ fun ProTabs(
                     .then(if (scrollable) Modifier else Modifier.weight(1f))
                     .clip(ProCardShape)
                     .background(if (selected) t.accent else t.surfaceSecondary)
+                    .then(proEdge()?.takeIf { !selected }?.let { Modifier.border(it, ProCardShape) } ?: Modifier)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelectTab(idx) })
                     .heightIn(min = 48.dp)
                     .padding(horizontal = ProSpace.m)
