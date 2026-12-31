@@ -574,8 +574,12 @@ private fun SetupRulesStep(
                     onClick = onNext,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (currentTheme == AppThemeMode.NIGHT_STADIUM) Color(0xFF0E1612) else MaterialTheme.colorScheme.surface,
-                        contentColor = scoreColors.limeAccent
+                        containerColor = when (currentTheme) {
+                            AppThemeMode.NIGHT_STADIUM -> Color(0xFF0E1612)
+                            AppThemeMode.PRO -> scoreColors.limeAccent
+                            else -> MaterialTheme.colorScheme.surface
+                        },
+                        contentColor = if (currentTheme == AppThemeMode.PRO) scoreColors.onLimeAccent else scoreColors.limeAccent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

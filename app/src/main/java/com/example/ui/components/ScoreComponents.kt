@@ -114,6 +114,8 @@ fun TurfSquareIconButton(
             modifier = modifier
                 .size(48.dp)
                 .clip(CircleShape)
+                // Plain by default; keep a fill that a screen asked for, like the lime add button.
+                .background(if (containerColor == MaterialTheme.colorScheme.surfaceContainer) Color.Transparent else containerColor)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {

@@ -113,9 +113,9 @@ internal fun ProHome(
             item(key = "tournaments") {
                 Group("Tournaments") {
                     ProRow(
-                        title = "Tournaments",
+                        title = "Leagues and knockouts",
                         subtitle = when (uiState.tournamentsCount) {
-                            0 -> "Set up a league or knockout"
+                            0 -> "Set up your first tournament"
                             1 -> "1 tournament"
                             else -> "${uiState.tournamentsCount} tournaments"
                         },

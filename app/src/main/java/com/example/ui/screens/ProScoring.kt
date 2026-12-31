@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.LinearProgressIndicator
@@ -79,7 +77,7 @@ internal fun ProScoringTopBar(
         else -> "1st innings"
     }
     Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = ProSpace.s, vertical = ProSpace.s),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ProSpace.s, vertical = ProSpace.s),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TurfSquareIconButton(LucideIcons.ArrowLeft, "Back", onBack)
@@ -325,7 +323,7 @@ internal fun ProKeypad(
     val t = pro
     val h = if (compact) 56.dp else 72.dp
     Column(
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = ProSpace.m, vertical = ProSpace.s),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ProSpace.m, vertical = ProSpace.s),
         verticalArrangement = Arrangement.spacedBy(ProSpace.s)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(ProSpace.s)) {
