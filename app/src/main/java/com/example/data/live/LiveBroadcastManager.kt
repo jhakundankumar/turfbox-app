@@ -5,78 +5,56 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.example.data.repository.MatchRepository
+import com.example.data.sync.PhoneSync
+import com.example.data.sync.SyncCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Persists a single static broadcast ID and matching secret key for this device so the
- * TurfBox Live URL (`https://turfbox-live.vercel.app/m/<ID>`) stays the same across
- * reconnects, toggles, app restarts, and rematches.
- */
-data class StaticLiveChannelIdentity(
-    val broadcastId: String,
-    val secretKey: String
-)
-
-object StaticLiveChannelStore {
+/** Remembers which match is on Wi-Fi, so it comes back when Android restarts the app. */
+private object LiveStore {
     private const val PREFS_NAME = "turfbox_live_channel"
     private const val KEY_BROADCAST_ID = "static_broadcast_id"
     private const val KEY_SECRET_KEY = "static_broadcast_key"
     private const val KEY_ACTIVE_MATCH_ID = "active_live_match_id"
 
-    @Synchronized
-    fun getOrCreateIdentity(context: Context): StaticLiveChannelIdentity {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val existingId = prefs.getString(KEY_BROADCAST_ID, null)?.takeIf { it.isNotBlank() }
-        val existingKey = prefs.getString(KEY_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
-        if (existingId != null && existingKey != null) {
-            return StaticLiveChannelIdentity(broadcastId = existingId, secretKey = existingKey)
-        }
-        val freshId = existingId ?: UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
-        val freshKey = existingKey ?: UUID.randomUUID().toString()
-        prefs.edit()
-            .putString(KEY_BROADCAST_ID, freshId)
-            .putString(KEY_SECRET_KEY, freshKey)
-            .apply()
-        return StaticLiveChannelIdentity(broadcastId = freshId, secretKey = freshKey)
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** "ID:key" of the one link older versions used for every match; given out once. */
+    fun takeOldChannel(context: Context): String? {
+        val saved = prefs(context)
+        val id = saved.getString(KEY_BROADCAST_ID, null)
+        val key = saved.getString(KEY_SECRET_KEY, null)
+        saved.edit().remove(KEY_BROADCAST_ID).remove(KEY_SECRET_KEY).apply()
+        return if (id.isNullOrBlank() || key.isNullOrBlank()) null else "$id:$key"
     }
 
-    fun getActiveLiveMatchId(context: Context): Long? {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val id = prefs.getLong(KEY_ACTIVE_MATCH_ID, -1L)
-        return if (id > 0L) id else null
-    }
+    fun activeMatchId(context: Context): Long? = prefs(context).getLong(KEY_ACTIVE_MATCH_ID, -1L).takeIf { it > 0L }
 
-    fun setActiveLiveMatchId(context: Context, matchId: Long?) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().apply {
-            if (matchId != null && matchId > 0L) {
-                putLong(KEY_ACTIVE_MATCH_ID, matchId)
-            } else {
-                remove(KEY_ACTIVE_MATCH_ID)
-            }
-        }.apply()
+    fun setActiveMatchId(context: Context, matchId: Long?) {
+        prefs(context).edit().putLong(KEY_ACTIVE_MATCH_ID, matchId ?: -1L).apply()
     }
 }
 
 /**
  * Process-scoped coordinator that manages the host scorer's live broadcast over:
- * 1. TurfBox Live internet cloud relay (using a permanent static channel URL + key with auto-retry)
+ * 1. TurfBox Live internet cloud relay: each match has its own link, and several matches can be live at once
+ *    (the links are in PhoneSync, because a link moves with the match to whoever scores it)
  * 2. Wi-Fi / Hotspot LAN (UDP beacon + NSD + HTTP/WebSocket on port 48916)
  * 3. Wi-Fi Direct (P2P) Group Owner + DNS-SD service discovery (no router, hotspot, or internet needed)
+ * Wi-Fi and Wi-Fi Direct carry one match: the one that went live last.
  *
  * Holding a single process-wide instance prevents Activity recreation (rotation, theme switch,
  * brief backgrounding) from dropping the broadcast or minting a new URL.
@@ -95,36 +73,102 @@ class LiveBroadcastManager(
     private var lastSnapshotDto: LiveSpectatorSnapshot? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    // Internet live (TurfBox Live on Vercel). Monotonic sequence ensures reconnects and
-    // identical-snapshot keepalives immediately wake up the uploader via collectLatest.
-    private var cloud: CloudLivePublisher? = null
-    private var cloudJob: Job? = null
-    private val cloudPushSeq = AtomicLong(0L)
-    private val cloudLatest = MutableStateFlow<Pair<Long, LiveSpectatorSnapshot?>>(0L to null)
+    // Internet live (TurfBox Live on Vercel), one sender per match
+    private class CloudSender(val matchId: Long, val publisher: CloudLivePublisher, val job: Job)
+
+    private val phoneSync = PhoneSync.get(appContext)
+    private val senders = HashMap<String, CloudSender>() // match key -> sender; used only by followLinks()
+    private val nudge = MutableStateFlow(0L) // the network came back: send now
+    private var followJob: Job? = null
+    private var toggleJob: Job? = null
+    private var lanKey: String? = null
 
     private val _state = MutableStateFlow(HostBroadcastState())
-    val state: StateFlow<HostBroadcastState> = _state.asStateFlow()
+    private val cloud = MutableStateFlow<Map<Long, CloudLive>>(emptyMap())
+    val state: StateFlow<HostBroadcastState> = combine(_state, cloud) { lan, links -> lan.copy(cloud = links) }
+        .stateIn(scope, SharingStarted.Eagerly, HostBroadcastState())
 
-    fun getStaticViewerUrl(): String {
-        val identity = StaticLiveChannelStore.getOrCreateIdentity(appContext)
-        return CloudLivePublisher(identity.broadcastId, identity.secretKey).viewerUrl
-    }
-
-    /** Resumes an active live broadcast seamlessly if the OS restarted the app process while live. */
+    /** Starts sending the live matches. Also resumes them if Android restarted the app while live. */
+    @Synchronized
     fun restoreIfNeeded() {
-        if (_state.value.isLive) return
-        val savedMatchId = StaticLiveChannelStore.getActiveLiveMatchId(appContext) ?: return
-        startBroadcast(savedMatchId)
+        if (followJob != null) return
+        followJob = scope.launch {
+            LiveStore.activeMatchId(appContext)?.let { matchId ->
+                val match = repository.observeMatchSnapshot(matchId).firstOrNull()?.match
+                val key = match?.let { SyncCodec.matchKey(it) }
+                if (key != null && key !in phoneSync.liveLinks.value) {
+                    LiveStore.takeOldChannel(appContext)?.let { phoneSync.setLive(key, true, it) }
+                }
+                if (key != null && key in phoneSync.liveLinks.value) startLan(matchId, key) else LiveStore.setActiveMatchId(appContext, null)
+            }
+            phoneSync.liveLinks.collect { followLinks(it) }
+        }
     }
 
     fun toggleLiveForMatch(matchId: Long) {
-        val current = _state.value
         // ponytail: a second tap while still starting used to cancel and restart the broadcast
-        if (!current.isLive && observerJob?.isActive == true) return
-        if (current.isLive && current.matchId == matchId) {
-            stopBroadcast(clearPersistedActiveMatch = true, notifyCloudEnded = true)
-        } else {
-            startBroadcast(matchId)
+        if (toggleJob?.isActive == true) return
+        toggleJob = scope.launch {
+            val match = repository.observeMatchSnapshot(matchId).firstOrNull()?.match
+            if (match == null) {
+                _state.update { it.copy(errorMessage = "Match not found to broadcast.") }
+                return@launch
+            }
+            val key = SyncCodec.matchKey(match)
+            val on = key !in phoneSync.liveLinks.value
+            phoneSync.setLive(key, on)
+            if (on) startLan(matchId, key) else if (lanKey == key) stopLan()
+        }
+    }
+
+    /** One sender for every live match this phone scores. When another phone takes over, that phone sends. */
+    private suspend fun followLinks(links: Map<String, String>) {
+        for (key in senders.keys - links.keys) {
+            val old = senders.remove(key) ?: continue
+            cloud.update { it - old.matchId }
+            scope.launch {
+                old.job.cancelAndJoin()
+                if (phoneSync.isLiveStopped(key)) old.publisher.publishEnded()
+            }
+        }
+        for ((key, link) in links) {
+            if (key in senders) continue
+            val matchId = phoneSync.matchIdFor(key) ?: continue
+            val publisher = CloudLivePublisher(link.substringBefore(':'), link.substringAfter(':'))
+            cloud.update { it + (matchId to CloudLive(publisher.viewerUrl)) }
+            senders[key] = CloudSender(matchId, publisher, scope.launch { send(key, matchId, link.substringBefore(':'), publisher) })
+        }
+        if (lanKey != null && lanKey !in phoneSync.liveLinks.value) stopLan()
+    }
+
+    private suspend fun send(key: String, matchId: Long, broadcastId: String, publisher: CloudLivePublisher) {
+        combine(repository.observeMatchSnapshot(matchId), nudge) { snapshot, _ -> snapshot }.collectLatest { snapshot ->
+            if (snapshot == null || SyncCodec.matchKey(snapshot.match) != key) {
+                phoneSync.setLive(key, false) // the match was deleted
+                return@collectLatest
+            }
+            val lan = _state.value
+            val dto = LiveBroadcastCodec.fromMatchSnapshot(broadcastId, snapshot, if (lan.matchId == matchId) lan.viewerCount else 0)
+            var retryDelayMs = 2_000L
+            while (true) {
+                val result = publisher.publishWithResult(dto)
+                if (result.success) {
+                    if (result.reports.isNotEmpty()) {
+                        cloud.update { all ->
+                            val now = all[matchId] ?: return@update all
+                            all + (matchId to now.copy(reports = (now.reports + result.reports).distinct()))
+                        }
+                    }
+                    if (snapshot.isMatchOver) return@collectLatest // the final score is out; an undo sends again
+                    // Gentle keepalive: refreshes server state, pulls viewer reports, and keeps LAN IPs fresh.
+                    delay(15_000L)
+                    refreshHostAddresses()
+                } else {
+                    // Network blip: retry quickly with progressive backoff up to 10s.
+                    delay(retryDelayMs)
+                    retryDelayMs = (retryDelayMs + 2_000L).coerceAtMost(10_000L)
+                }
+            }
         }
     }
 
@@ -136,38 +180,26 @@ class LiveBroadcastManager(
         broadcaster.start(snapshotDto, current.port)
     }
 
-    fun startBroadcast(matchId: Long) {
-        val current = _state.value
-        if (current.isLive && current.matchId == matchId && server != null && cloud != null) {
-            // Already live on this match with our static URL — just trigger an immediate cloud sync.
-            lastSnapshotDto?.let { enqueueCloudPush(it) }
-            return
-        }
-
-        // Switching matches or starting fresh: do not mark cloud as ended when switching straight
-        // to another match on the same static URL so viewers transition seamlessly.
-        stopBroadcast(clearPersistedActiveMatch = false, notifyCloudEnded = false)
-
-        val identity = StaticLiveChannelStore.getOrCreateIdentity(appContext)
-        StaticLiveChannelStore.setActiveLiveMatchId(appContext, matchId)
+    @Synchronized
+    private fun startLan(matchId: Long, key: String) {
+        stopLan()
+        val broadcastId = phoneSync.liveLinks.value[key]?.substringBefore(':') ?: return
+        lanKey = key
+        LiveStore.setActiveMatchId(appContext, matchId)
 
         observerJob = scope.launch {
             val initialMatch = repository.observeMatchSnapshot(matchId).firstOrNull()
-            if (initialMatch == null) {
-                StaticLiveChannelStore.setActiveLiveMatchId(appContext, null)
-                _state.value = HostBroadcastState(errorMessage = "Match not found to broadcast.")
-                return@launch
-            }
+                ?: return@launch // deleted: the cloud sender stops everything
 
             val hostServer = LiveMatchHostServer(
                 context = appContext,
-                broadcastId = identity.broadcastId,
+                broadcastId = broadcastId,
                 onViewerCountChanged = { count ->
                     _state.update { it.copy(viewerCount = count) }
                 }
             )
             val initialDto = LiveBroadcastCodec.fromMatchSnapshot(
-                broadcastId = identity.broadcastId,
+                broadcastId = broadcastId,
                 snapshot = initialMatch,
                 viewerCount = 0
             )
@@ -178,38 +210,8 @@ class LiveBroadcastManager(
                 server = hostServer
                 startResult.getOrDefault(LiveNetworkConfig.PREFERRED_WS_PORT)
             } else {
-                // Keep Cloud Live running even if local socket binding fails transiently.
+                // The internet link keeps working even if local socket binding fails.
                 0
-            }
-
-            val cloudPublisher = CloudLivePublisher(
-                broadcastId = identity.broadcastId,
-                key = identity.secretKey
-            )
-            cloud = cloudPublisher
-            enqueueCloudPush(initialDto)
-            cloudJob = scope.launch {
-                cloudLatest.collectLatest { (_, snap) ->
-                    if (snap == null) return@collectLatest
-                    var retryDelayMs = 2_000L
-                    while (isActive) {
-                        val result = cloudPublisher.publishWithResult(snap)
-                        if (result.success) {
-                            if (result.reports.isNotEmpty()) {
-                                _state.update { it.copy(
-                                    viewerReports = (it.viewerReports + result.reports).distinct()
-                                ) }
-                            }
-                            // Gentle keepalive: refreshes server state, pulls viewer reports, and keeps LAN IPs fresh.
-                            delay(15_000L)
-                            refreshHostAddresses()
-                        } else {
-                            // Network blip: retry quickly with progressive backoff up to 10s.
-                            delay(retryDelayMs)
-                            retryDelayMs = (retryDelayMs + 2_000L).coerceAtMost(10_000L)
-                        }
-                    }
-                }
             }
 
             registerNetworkMonitor()
@@ -240,9 +242,8 @@ class LiveBroadcastManager(
             _state.value = HostBroadcastState(
                 isLive = true,
                 matchId = matchId,
-                broadcastId = identity.broadcastId,
+                broadcastId = broadcastId,
                 port = boundPort,
-                cloudUrl = cloudPublisher.viewerUrl,
                 hostAddresses = buildHostAddressList(broadcaster.status.value.groupOwnerIp),
                 viewerCount = 0,
                 errorMessage = null,
@@ -254,19 +255,16 @@ class LiveBroadcastManager(
 
             repository.observeMatchSnapshot(matchId).collectLatest { updated ->
                 if (updated == null) {
-                    // Match was deleted -> stop broadcasting automatically
-                    stopBroadcast(clearPersistedActiveMatch = true, notifyCloudEnded = true)
-                    return@collectLatest
+                    return@collectLatest // deleted: the cloud sender stops everything
                 }
                 val dto = LiveBroadcastCodec.fromMatchSnapshot(
-                    broadcastId = identity.broadcastId,
+                    broadcastId = broadcastId,
                     snapshot = updated,
                     viewerCount = server?.viewerCount ?: 0
                 )
                 lastSnapshotDto = dto
                 server?.updateSnapshot(dto)
                 broadcaster.updateSnapshot(dto)
-                enqueueCloudPush(dto)
                 _state.update { it.copy(
                     hostAddresses = buildHostAddressList(broadcaster.status.value.groupOwnerIp),
                     viewerCount = server?.viewerCount ?: 0
@@ -275,17 +273,14 @@ class LiveBroadcastManager(
         }
     }
 
-    fun clearViewerReports() {
-        _state.update { it.copy(viewerReports = emptyList()) }
+    fun clearViewerReports(matchId: Long) {
+        cloud.update { all -> all[matchId]?.let { all + (matchId to it.copy(reports = emptyList())) } ?: all }
     }
 
-    fun stopBroadcast(
-        clearPersistedActiveMatch: Boolean = true,
-        notifyCloudEnded: Boolean = true
-    ) {
-        if (clearPersistedActiveMatch) {
-            StaticLiveChannelStore.setActiveLiveMatchId(appContext, null)
-        }
+    @Synchronized
+    private fun stopLan() {
+        lanKey = null
+        LiveStore.setActiveMatchId(appContext, null)
         unregisterNetworkMonitor()
         observerJob?.cancel()
         observerJob = null
@@ -295,19 +290,8 @@ class LiveBroadcastManager(
         p2pBroadcaster = null
         server?.stop()
         server = null
-        cloudJob?.cancel()
-        cloudJob = null
-        cloudLatest.value = cloudPushSeq.incrementAndGet() to null
-        if (notifyCloudEnded) {
-            cloud?.let { ended -> scope.launch { ended.publishEnded() } }
-        }
-        cloud = null
         lastSnapshotDto = null
         _state.value = HostBroadcastState()
-    }
-
-    private fun enqueueCloudPush(snapshot: LiveSpectatorSnapshot) {
-        cloudLatest.value = cloudPushSeq.incrementAndGet() to snapshot
     }
 
     private fun refreshHostAddresses() {
@@ -323,7 +307,7 @@ class LiveBroadcastManager(
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 refreshHostAddresses()
-                lastSnapshotDto?.let { enqueueCloudPush(it) }
+                nudge.update { it + 1 }
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {

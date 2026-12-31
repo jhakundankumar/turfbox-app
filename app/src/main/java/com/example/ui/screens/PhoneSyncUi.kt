@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.text.format.DateFormat
+import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,12 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,14 +26,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.live.CloudBackup
 import com.example.data.model.MatchSnapshot
 import com.example.data.sync.PhoneSync
+import com.example.data.sync.PhoneSyncUi
+import com.example.data.sync.SyncCodec
+import com.example.data.transfer.MatchTransferCodec
 import com.example.ui.components.BallEventPill
 import com.example.ui.components.TurfBackButton
 import com.example.ui.theme.AlertDialog
@@ -37,6 +44,7 @@ import com.example.ui.theme.Button
 import com.example.ui.theme.Text
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Settings row: keep this phone and other phones (Android or iPhone web app) the same. */
@@ -50,6 +58,7 @@ fun ConnectPhonesRow() {
     var message by remember { mutableStateOf("") }
     var askCode by remember { mutableStateOf(false) }
     var askDisconnect by remember { mutableStateOf(false) }
+    var editName by remember { mutableStateOf(false) }
 
     fun connect(action: suspend () -> String?) {
         if (busy) return
@@ -116,11 +125,27 @@ fun ConnectPhonesRow() {
                 TextButton(onClick = { askDisconnect = true }) { Text("Disconnect", fontWeight = FontWeight.Bold) }
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (ui.name.isEmpty()) "Your name is not set. Other scorers see it." else "Other scorers see your name: ${ui.name}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { editName = true }, modifier = Modifier.testTag("sync_name")) {
+                Text(if (ui.name.isEmpty()) "Add" else "Change", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    if (editName) ScorerNameDialog(ui.name, onDismiss = { editName = false }) { name ->
+        editName = false
+        scope.launch { sync.setName(name) }
     }
 
     if (askCode) {
         var input by remember { mutableStateOf("") }
-        val clean = CloudBackup.normalize(input)
+        val clean = SyncCodec.codeIn(input)
         AlertDialog(
             onDismissRequest = { askCode = false },
             title = { Text("Connect to your other phone") },
@@ -129,7 +154,7 @@ fun ConnectPhonesRow() {
                     Text("Matches, teams and players from both phones are joined. Nothing is deleted.")
                     OutlinedTextField(
                         value = input,
-                        onValueChange = { input = it.take(20) },
+                        onValueChange = { input = it.take(200) },
                         singleLine = true,
                         label = { Text("12-letter code") },
                         modifier = Modifier.fillMaxWidth().testTag("sync_code_input")
@@ -137,9 +162,9 @@ fun ConnectPhonesRow() {
                 }
             },
             confirmButton = {
-                Button(enabled = clean.length == 12, onClick = {
+                Button(enabled = clean != null, onClick = {
                     askCode = false
-                    connect { sync.join(clean) }
+                    connect { clean?.let { sync.join(it).problem } }
                 }) { Text("Connect", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { askCode = false }) { Text("Cancel") } }
@@ -191,12 +216,180 @@ fun SyncConflictDialog() {
     )
 }
 
+/** Another phone wants to score a match this phone is scoring. Also shows short sync messages. */
+@Composable
+fun ScoreRequestDialog() {
+    val context = LocalContext.current
+    val sync = remember(context) { PhoneSync.get(context) }
+    val ui by sync.ui.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(sync) {
+        sync.messages.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    }
+    val request = ui.request ?: return
+    AlertDialog(
+        onDismissRequest = {}, // needs an answer
+        title = { Text("${request.who.ifEmpty { "Your other phone" }} wants to score") },
+        text = { Text("${request.title}. If you allow it, this phone only shows the score.") },
+        confirmButton = {
+            Button(onClick = { scope.launch { sync.answer(request, allow = true) } }, modifier = Modifier.testTag("sync_allow")) {
+                Text("Allow", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { scope.launch { sync.answer(request, allow = false) } }) { Text("Keep scoring") }
+        }
+    )
+}
+
+@Composable
+private fun ScorerNameDialog(name: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var input by remember { mutableStateOf(name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The other scorer sees who is scoring.")
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.take(24) },
+                    singleLine = true,
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth().testTag("sync_name_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(enabled = input.isNotBlank(), onClick = { onSave(input) }) { Text("Save", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Lets another person score this one match, by QR code, link or code. */
+@Composable
+fun ShareScoringDialog(matchKey: String, title: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val sync = remember(context) { PhoneSync.get(context) }
+    val ui by sync.ui.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var problem by remember { mutableStateOf("") }
+    if (ui.name.isEmpty()) {
+        ScorerNameDialog("", onDismiss) { name -> scope.launch { sync.setName(name) } }
+        return
+    }
+    LaunchedEffect(matchKey) { problem = sync.share(matchKey).orEmpty() }
+    val shared = ui.shared[matchKey]
+    val url = shared?.let { SyncCodec.shareUrl(it.code) }
+    val qr = remember(url) { url?.let { MatchTransferCodec.generateQrBitmap(it, sizePx = 480) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Share for scoring") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("For $title only. The other person cannot see your other matches, teams or players. One phone scores at a time: they ask, and you tap Allow.")
+                if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
+                else if (shared == null) Text("Making the link")
+                if (qr != null && shared != null) {
+                    Image(
+                        bitmap = qr.asImageBitmap(),
+                        contentDescription = "QR code to score this match",
+                        modifier = Modifier.size(200.dp).align(Alignment.CenterHorizontally)
+                    )
+                    Text(
+                        text = shared.code.chunked(4).joinToString(" "),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.testTag("sync_share_code")
+                    )
+                    Text(
+                        text = "iPhone: open the link. Android app: Receive a match, then scan this QR or enter the code. To let people only watch, use Make Live.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (shared.mine) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                problem = sync.stopSharing(matchKey).orEmpty()
+                                if (problem.isEmpty()) onDismiss()
+                            }
+                        }) { Text("Stop sharing", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = url != null, onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Score $title with me: $url")
+                context.startActivity(Intent.createChooser(send, "Share link"))
+            }) { Text("Share link", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+/** Opens a match another person shared for scoring. [scanned]: the code from a QR, or empty to type it. */
+@Composable
+fun JoinSharedMatchDialog(scanned: String, onDismiss: () -> Unit, onJoined: (Long) -> Unit) {
+    val context = LocalContext.current
+    val sync = remember(context) { PhoneSync.get(context) }
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf(scanned) }
+    var name by remember { mutableStateOf(sync.ui.value.name) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf("") }
+    val code = SyncCodec.codeIn(input)
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Score a shared match") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("You get this one match. Your own matches, teams and players are not sent.")
+                if (scanned.isEmpty()) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it.take(200) },
+                        singleLine = true,
+                        label = { Text("Link or 12-letter code") },
+                        modifier = Modifier.fillMaxWidth().testTag("sync_share_input")
+                    )
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(24) },
+                    singleLine = true,
+                    label = { Text("Your name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (busy) Text("Connecting") else if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            Button(enabled = code != null && name.isNotBlank() && !busy, onClick = {
+                busy = true
+                scope.launch {
+                    sync.setName(name)
+                    val result = sync.join(code.orEmpty(), oneOnly = true)
+                    busy = false
+                    problem = result.problem.orEmpty()
+                    if (result.matchId != null) onJoined(result.matchId)
+                    else if (problem.isEmpty()) problem = "This match is not on this phone any more."
+                }
+            }) { Text("Open match", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
 /** This match is being scored on another phone: show it, change nothing. */
 @Composable
 fun ScoredElsewhereScreen(
     snapshot: MatchSnapshot,
     sync: PhoneSync,
-    offline: Boolean,
+    ui: PhoneSyncUi,
     onOpenScorecard: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -205,6 +398,19 @@ fun ScoredElsewhereScreen(
     val match = snapshot.match
     val inn = snapshot.activeInnings
     val scheduled = match.status == "SCHEDULED"
+    val key = SyncCodec.matchKey(match)
+    val who = ui.scoredElsewhere[key].orEmpty().ifEmpty { "Your other phone" }
+    val offline = key in ui.offline
+    val wish = ui.wish?.takeIf { it.key == key }
+    var waited by remember(wish?.since) { mutableStateOf(false) }
+    LaunchedEffect(wish?.since) {
+        if (wish != null) {
+            delay(wish.since + 30_000L - System.currentTimeMillis())
+            waited = true
+        }
+    }
+    val asking = wish != null && !wish.refused
+    val mayTakeOver = offline || (asking && waited)
 
     Column(
         modifier = Modifier
@@ -219,13 +425,18 @@ fun ScoredElsewhereScreen(
             Text("${match.teamAName} vs ${match.teamBName}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
         }
         Text(
-            text = "Scoring is on your other phone",
+            text = if (snapshot.isMatchOver) "$who scored this match" else "$who is scoring",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = (if (scheduled) "This match has not started." else "The score here updates by itself.") +
-                if (offline) " No connection now, so it may be old." else "",
+            text = when {
+                wish?.refused == true -> "$who wants to keep scoring."
+                asking && mayTakeOver -> "No answer from $who. You can take over now."
+                asking -> "Asked $who. Waiting for an answer."
+                else -> (if (scheduled) "This match has not started." else if (snapshot.isMatchOver) "To correct it here, ask first." else "The score here updates by itself.") +
+                    if (offline) " No connection now, so it may be old." else ""
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -263,8 +474,14 @@ fun ScoredElsewhereScreen(
                 }
             }
         }
-        Button(onClick = { askTakeOver = true }, modifier = Modifier.fillMaxWidth().testTag("sync_take_over")) {
-            Text("Take over scoring", fontWeight = FontWeight.Bold)
+        when {
+            mayTakeOver -> Button(onClick = { askTakeOver = true }, modifier = Modifier.fillMaxWidth().testTag("sync_take_over")) {
+                Text("Take over now", fontWeight = FontWeight.Bold)
+            }
+            asking -> TextButton(onClick = { scope.launch { sync.cancelAsk() } }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            else -> Button(onClick = { scope.launch { sync.askToScore(key) } }, modifier = Modifier.fillMaxWidth().testTag("sync_ask")) {
+                Text("Ask to score", fontWeight = FontWeight.Bold)
+            }
         }
         if (!scheduled) TextButton(onClick = onOpenScorecard, modifier = Modifier.fillMaxWidth()) { Text("Scorecard") }
     }
@@ -272,12 +489,12 @@ fun ScoredElsewhereScreen(
     if (askTakeOver) {
         AlertDialog(
             onDismissRequest = { askTakeOver = false },
-            title = { Text("Score on this phone?") },
-            text = { Text("The other phone will stop scoring this match and only show it.") },
+            title = { Text("Take over now?") },
+            text = { Text("If $who is still scoring without internet, you will be asked which score to keep.") },
             confirmButton = {
                 Button(onClick = {
                     askTakeOver = false
-                    scope.launch { sync.takeOver(match) }
+                    scope.launch { sync.takeOver(key) }
                 }) { Text("Take over", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { askTakeOver = false }) { Text("Cancel") } }

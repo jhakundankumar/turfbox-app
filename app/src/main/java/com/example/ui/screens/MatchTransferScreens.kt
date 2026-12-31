@@ -73,6 +73,7 @@ import androidx.compose.material3.MaterialTheme
 import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.Surface
 import com.example.ui.theme.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -111,6 +112,7 @@ import com.example.data.transfer.BleMatchReceiver
 import com.example.data.transfer.BleMatchSender
 import com.example.data.transfer.BleReceiveState
 import com.example.data.transfer.BleSendState
+import com.example.data.sync.SyncCodec
 import com.example.data.transfer.MatchTransferCodec
 import com.example.data.transfer.TransferQrPayload
 import com.example.data.transfer.TransferredMatchBundle
@@ -751,6 +753,7 @@ fun ReceiveMatchScannerScreen(
     var torchEnabled by remember { mutableStateOf(false) }
     var importingToDb by remember { mutableStateOf(false) }
     val scanLocked = remember { AtomicBoolean(false) }
+    var sharedCode by remember { mutableStateOf<String?>(null) } // "" = type it
 
     LaunchedEffect(Unit) {
         if (!hasAllPermissions(context, allPerms)) {
@@ -799,6 +802,17 @@ fun ReceiveMatchScannerScreen(
         }
     }
 
+    sharedCode?.let { code ->
+        JoinSharedMatchDialog(
+            scanned = code,
+            onDismiss = {
+                sharedCode = null
+                scanLocked.set(false)
+            },
+            onJoined = onMatchReceived
+        )
+    }
+
     val readyToScan = bleSupported && hasBlePermissions && isBluetoothEnabled && receiveState is BleReceiveState.Idle
 
     Box(
@@ -815,6 +829,11 @@ fun ReceiveMatchScannerScreen(
                     .testTag("qr_scanner_preview_card"),
                 onQrDetected = { rawQr ->
                     if (scanLocked.get()) return@QrCameraPreview
+                    if ("/join/" in rawQr) { // a match shared for scoring
+                        val code = SyncCodec.codeIn(rawQr)
+                        if (code != null && scanLocked.compareAndSet(false, true)) sharedCode = code
+                        return@QrCameraPreview
+                    }
                     val parsed = MatchTransferCodec.parseQrPayload(rawQr)
                     if (parsed != null && scanLocked.compareAndSet(false, true)) {
                         receiver.startReceiving(parsed)
@@ -1113,6 +1132,9 @@ fun ReceiveMatchScannerScreen(
                             text = "Connect",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
+                    }
+                    TextButton(onClick = { sharedCode = "" }, modifier = Modifier.testTag("receive_shared_match_button")) {
+                        Text("Score a shared match by link or code", fontWeight = FontWeight.Bold)
                     }
                 }
             }

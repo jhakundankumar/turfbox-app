@@ -237,7 +237,7 @@ fun LiveScoringScreen(
                 ScoredElsewhereScreen(
                     snapshot = snapshot,
                     sync = phoneSync,
-                    offline = syncUi.error.isNotEmpty(),
+                    ui = syncUi,
                     onOpenScorecard = { onOpenFullScorecard(snapshot.match.id) },
                     onBack = onBack
                 )
@@ -366,7 +366,19 @@ fun LiveScoringScreen(
             var showRematchTossDialog by remember(snapshot.match.id) { mutableStateOf(false) }
             var scheduledTossDone by remember(snapshot.match.id) { mutableStateOf(false) }
             val openEditBall = remember(snapshot.match.id) { { showEditBall = true } }
-            androidx.compose.runtime.CompositionLocalProvider(LocalOnEditBall provides openEditBall) {
+            var showShareScoring by remember(snapshot.match.id) { mutableStateOf(false) }
+            val openShareScoring = remember(snapshot.match.id) { { showShareScoring = true } }
+            if (showShareScoring) {
+                ShareScoringDialog(
+                    matchKey = com.example.data.sync.SyncCodec.matchKey(snapshot.match),
+                    title = "${snapshot.match.teamAName} vs ${snapshot.match.teamBName}",
+                    onDismiss = { showShareScoring = false }
+                )
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalOnEditBall provides openEditBall,
+                LocalOnShareScoring provides openShareScoring
+            ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (snapshot.isMatchOver) {
                     // Page 8 — Full Time Victory Summary
@@ -1983,6 +1995,7 @@ private fun DaylightTurfHeaderBanner(
 
 /** Opens the edit-ball dialog; provided by the scoring screen so every overflow menu (normal, master, final over) gets it. */
 private val LocalOnEditBall = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+private val LocalOnShareScoring = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 private fun ScoringOverflowDropdown(
@@ -2012,6 +2025,17 @@ private fun ScoringOverflowDropdown(
                 onOpenInsights()
             }
         )
+        LocalOnShareScoring.current?.let { onShareScoring ->
+            DropdownMenuItem(
+                text = { Text("Share for Scoring") },
+                leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, tint = scoreColors.limeAccent) },
+                onClick = {
+                    onDismiss()
+                    onShareScoring()
+                },
+                modifier = Modifier.testTag("menu_share_scoring")
+            )
+        }
         if (onTransferMatch != null) {
             DropdownMenuItem(
                 text = { Text("Hand Over Scoring (QR/BLE)") },

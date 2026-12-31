@@ -91,6 +91,7 @@ import com.example.ui.screens.ScorecardScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SpectatorScoreboardScreen
 import com.example.ui.screens.StatsDashboardScreen
+import com.example.ui.screens.ScoreRequestDialog
 import com.example.ui.screens.SyncConflictDialog
 import com.example.ui.screens.TournamentDetailScreen
 import com.example.ui.screens.TournamentsScreen
@@ -209,6 +210,7 @@ fun TurfBoxApp(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { phoneSync.runWhileVisible() }
     }
     SyncConflictDialog()
+    ScoreRequestDialog()
     val broadcastState by broadcastManager.state.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
@@ -298,7 +300,7 @@ fun TurfBoxApp(
                         HomeScreen(
                             uiState = homeUiState,
                             currentTheme = currentTheme,
-                            broadcastState = broadcastState,
+                            broadcastState = broadcastState.anyMatch(),
                             onSelectTheme = onSelectTheme,
                             onStartNewMatch = { navController.navigate(Routes.SETUP) },
                             onOpenTournaments = { navController.navigate(Routes.TOURNAMENTS) },
@@ -450,10 +452,10 @@ fun TurfBoxApp(
                             uiState = uiState,
                             viewModel = scoringViewModel,
                             currentTheme = currentTheme,
-                            broadcastState = broadcastState,
+                            broadcastState = broadcastState.forMatch(matchId),
                             onToggleMakeLive = { broadcastManager.toggleLiveForMatch(matchId) },
                             onWifiDirectPermissionGranted = { broadcastManager.onWifiDirectPermissionGranted() },
-                            onClearViewerReports = { broadcastManager.clearViewerReports() },
+                            onClearViewerReports = { broadcastManager.clearViewerReports(matchId) },
                             onSelectTheme = onSelectTheme,
                             onBack = { navController.popBackStack() },
                             onOpenFullScorecard = { id -> navController.navigate(Routes.scorecard(id)) },

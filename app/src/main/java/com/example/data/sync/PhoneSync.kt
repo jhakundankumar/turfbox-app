@@ -16,12 +16,17 @@ import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -41,6 +46,13 @@ object SyncCodec {
     fun teamKey(t: SavedTeamEntity) = "t:" + t.name.trim().lowercase()
     fun matchKey(m: MatchEntity) = "m:${m.createdAt}:${m.teamAName.trim().lowercase()}:${m.teamBName.trim().lowercase()}"
     fun fits(key: String) = key.length <= MAX_KEY
+
+    fun shareUrl(code: String) = "${CloudLivePublisher.BASE_URL}/app/#/join/$code"
+
+    /** The 12-letter code in a share link, or typed by hand. */
+    fun codeIn(text: String): String? =
+        Regex("join/([a-z0-9]{12})\\b", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.lowercase()
+            ?: text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.takeIf { it.length == 12 }
 
     fun player(p: PlayerProfileEntity): JSONObject = JSONObject()
         .put("name", p.name)
@@ -253,91 +265,244 @@ object SyncCodec {
 
 data class SyncConflict(val key: String, val title: String, val thisPhone: String, val otherPhone: String)
 
+/** Another phone asks to score a match this phone is scoring. */
+data class ScoreRequest(val key: String, val title: String, val who: String, val owner: String, val time: Long)
+
+/** This phone asked to score a match at [since]. After 30 seconds without an answer it may take over. */
+data class ScoreWish(val key: String, val since: Long, val refused: Boolean = false)
+
+/** A match that has its own code. [mine]: this phone shared it, so this phone can stop it. */
+data class SharedMatch(val code: String, val mine: Boolean)
+
+data class JoinResult(val problem: String?, val matchId: Long? = null)
+
 data class PhoneSyncUi(
     val code: String? = null,
     /** "", "offline", "server", or "gone" when the code no longer exists */
     val error: String = "",
     val syncedAt: Long = 0L,
-    /** Matches another phone is scoring */
-    val scoredElsewhere: Set<String> = emptySet(),
+    /** This person's name, shown to the other scorers */
+    val name: String = "",
+    /** Matches another phone is scoring, with the scorer's name ("" when not known) */
+    val scoredElsewhere: Map<String, String> = emptyMap(),
+    /** Matches that cannot be reached now, so the score may be old */
+    val offline: Set<String> = emptySet(),
+    val shared: Map<String, SharedMatch> = emptyMap(),
+    val wish: ScoreWish? = null,
+    val request: ScoreRequest? = null,
     val conflict: SyncConflict? = null
 ) {
-    fun isScoredElsewhere(match: MatchEntity) =
-        scoredElsewhere.isNotEmpty() && match.tournamentId == null && SyncCodec.matchKey(match) in scoredElsewhere
+    fun isScoredElsewhere(match: MatchEntity) = scoredElsewhere.isNotEmpty() && SyncCodec.matchKey(match) in scoredElsewhere
 }
 
 /**
- * Keeps matches, teams and players the same on every phone that has the code. Tournaments and photos stay on this phone.
+ * Keeps records the same on every phone that has the code. Each code is one group: the main group holds all matches, teams and
+ * players; a shared match is a group with only that match in it. Tournaments and photos stay on this phone.
  * There is no change log: each record is compared with what was last synced, so nothing can be forgotten.
+ * Who scores a match and its live link are kept once for all groups ([Marks]), so news from one group reaches the others.
  * The web app has the same rules in app/sync.js; change both together.
  */
 class PhoneSync private constructor(context: Context) {
 
-    private class Entry(val rev: Long, val hash: String, val owner: String)
-    private class Other(val rev: Long, val owner: String, val data: JSONObject)
+    private class Entry(val rev: Long, val hash: String, val owner: String, val live: String)
+    private class Other(val rev: Long, val owner: String, val live: String, val data: JSONObject)
     private class Local(val id: Long, val data: JSONObject, val hash: String)
+    private class Ask(val key: String, val owner: String, val time: Long, val refused: Boolean)
     private class HttpError(val status: Int) : IOException("HTTP $status")
 
-    private class Group(val code: String, val me: String) {
+    private class Marks(val me: String) {
+        var name = ""
+        val own = HashMap<String, String>() // match key -> scorer as "phone id~name"
+        val live = HashMap<String, String>() // match key -> live channel as "ID:key:1", or ":0" when stopped
+        val tag: String get() = "$me~$name".take(40)
+    }
+
+    private class Group(val code: String) {
+        var only: String? = null // the one match this code is for
+        var host = false // this phone shared it
+        var make = false // the code is new
+        var oneOnly = false // accept only a one-match code
         var since = 0L
         val entries = HashMap<String, Entry>()
         val conflicts = LinkedHashMap<String, Other>()
+
+        // Not saved
+        var asks: List<Ask> = emptyList()
+        var say: JSONObject? = null
+        var gone = false
+        var closed = false
+        var news = false
+        var error = ""
+        var syncedAt = 0L
     }
 
     private val db = AppDatabase.getInstance(context)
     private val prefs = context.getSharedPreferences("turfbox_sync", Context.MODE_PRIVATE)
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = Mutex() // one sync at a time
-    private val lock = Mutex() // guards group, never held during network calls
+    private val lock = Mutex() // guards everything below, never held during network calls
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private var group: Group? = load()
-    private var error = ""
-    private var syncedAt = 0L
+    private var marks = Marks(randomText(10))
+    private var main: Group? = null
+    private val shares = mutableListOf<Group>()
+    private var wish: ScoreWish? = null
+    private val answered = HashSet<String>()
 
     /** True while a match is open: check more often, so a take-over on the other phone shows at once. */
     @Volatile
     var matchOpen = false
 
-    private val _ui = MutableStateFlow(uiOf(group, null))
+    private val _ui = MutableStateFlow(PhoneSyncUi())
     val ui: StateFlow<PhoneSyncUi> = _ui.asStateFlow()
+
+    private val _liveLinks = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Live channels ("ID:key") of the matches this phone must send to the internet. */
+    val liveLinks: StateFlow<Map<String, String>> = _liveLinks.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init {
+        load()
+        _ui.value = uiOf(null, null)
+        _liveLinks.value = linksToSend()
+    }
 
     // ---- Called by the screens ----
 
-    /** Makes a new code. Returns null when it worked, else what went wrong. */
-    suspend fun create(): String? = connect(randomText(12), create = true)
+    /** Makes a new code for the whole phone. Returns null when it worked, else what went wrong. */
+    suspend fun create(): String? = connect(Group(randomText(12)).apply { make = true })
 
-    suspend fun join(code: String): String? = connect(code, create = false)
+    /** [oneOnly]: accept only a shared match, so a whole-phone code can't send everything by mistake. */
+    suspend fun join(code: String, oneOnly: Boolean = false): JoinResult {
+        val known = lock.withLock { groups().firstOrNull { it.code == code } }
+        val g = known ?: Group(code)
+        if (known == null) {
+            g.oneOnly = oneOnly || lock.withLock { main != null } // one main group per phone
+            connect(g)?.let { return JoinResult(it) }
+        }
+        return JoinResult(null, g.only?.let { matchIdFor(it) })
+    }
 
-    private suspend fun connect(code: String, create: Boolean): String? = withContext(Dispatchers.Default) {
-        lock.withLock { group = Group(code, randomText(10)) }
-        sync(create)
-        val problem = error
-        if (problem.isEmpty()) {
-            null
-        } else {
-            disconnect()
-            if (problem == "gone") "No phone uses that code. A backup code does not work here."
-            else "Could not connect. Check your internet and try again."
+    /** Gives one match its own code, so another person can score it and see nothing else. */
+    suspend fun share(key: String): String? {
+        if (lock.withLock { shares.any { it.only == key } }) return null
+        return connect(Group(randomText(12)).apply { only = key; host = true; make = true })
+    }
+
+    suspend fun stopSharing(key: String): String? {
+        val g = lock.withLock { shares.firstOrNull { it.only == key && it.host } } ?: return null
+        val sent = withContext(Dispatchers.IO) { runCatching { post(g.code, JSONObject().put("drop", true)) }.isSuccess }
+        if (!sent) return "Could not stop sharing. Check your internet and try again."
+        lock.withLock {
+            shares.remove(g)
+            g.closed = true
+            marks.own[key] = marks.tag // the other person may have been scoring
+            tidy()
+        }
+        publish()
+        wake.trySend(Unit)
+        return null
+    }
+
+    private suspend fun connect(g: Group): String? = withContext(Dispatchers.Default) {
+        running.withLock {
+            attempt(g)
+            lock.withLock {
+                if (g.error.isEmpty() && !g.gone) {
+                    if (g.only != null) shares.add(g) else main = g
+                    save()
+                } else {
+                    tidy()
+                }
+            }
+        }
+        publish()
+        wake.trySend(Unit)
+        when {
+            g.gone || g.error == "gone" -> "That code does not work. It may have been stopped, or be a backup code."
+            g.error == "all" ->
+                if (lock.withLock { main != null }) "This phone is already connected. Disconnect it first."
+                else "That code connects whole phones. Enter it in Settings, Connect phones."
+            g.error.isNotEmpty() -> "Could not connect. Check your internet and try again."
+            else -> null
         }
     }
 
+    /** Stops syncing the whole phone. Single shared matches stay shared. */
     suspend fun disconnect() {
         lock.withLock {
-            group = null
-            error = ""
-            syncedAt = 0L
-            prefs.edit().clear().commit()
+            marks.live.keys.removeAll { isLocked(it) } // the scorer keeps the live link
+            main?.closed = true
+            main = null
+            tidy()
         }
         publish()
     }
 
-    /** From now on this phone scores the match and the others only show it. */
-    suspend fun takeOver(match: MatchEntity) {
+    /** Before this phone's data is cleared or replaced. */
+    private suspend fun leaveAll() {
         lock.withLock {
-            val g = group ?: return
-            val key = SyncCodec.matchKey(match)
-            val e = g.entries[key] ?: return
-            g.entries[key] = Entry(e.rev, "", g.me)
-            save(g)
+            marks.live.keys.removeAll { isLocked(it) }
+            groups().forEach { g ->
+                g.closed = true
+                if (g.host) background.launch { runCatching { post(g.code, JSONObject().put("drop", true)) } }
+            }
+            main = null
+            shares.clear()
+            wish = null
+            tidy()
+        }
+        publish()
+    }
+
+    suspend fun setName(name: String) {
+        lock.withLock {
+            marks.name = name.replace("~", "").trim().take(24)
+            marks.own.keys.toList().forEach { if (isMe(marks.own.getValue(it))) marks.own[it] = marks.tag }
+            save()
+        }
+        publish()
+        wake.trySend(Unit)
+    }
+
+    /** Asks the scorer's phone. The answer shows in [ui]. */
+    suspend fun askToScore(key: String) {
+        lock.withLock {
+            wish = ScoreWish(key, System.currentTimeMillis())
+            groupsOf(key).forEach { it.say = JSONObject().put("k", key).put("o", marks.tag) }
+        }
+        publish()
+        wake.trySend(Unit)
+    }
+
+    suspend fun cancelAsk() {
+        lock.withLock { wish = null }
+        publish()
+    }
+
+    suspend fun answer(request: ScoreRequest, allow: Boolean) {
+        lock.withLock {
+            answered.add(request.key + request.time)
+            if (allow) {
+                marks.own[request.key] = request.owner
+                save()
+            } else {
+                groups().filter { g -> g.asks.any { it.key == request.key && it.time == request.time } }
+                    .forEach { it.say = JSONObject().put("k", request.key).put("o", request.owner).put("no", 1) }
+            }
+        }
+        publish()
+        wake.trySend(Unit)
+    }
+
+    /** From now on this phone scores the match and the others only show it. */
+    suspend fun takeOver(key: String) {
+        lock.withLock {
+            wish = null
+            marks.own[key] = marks.tag
+            save()
         }
         publish()
         wake.trySend(Unit)
@@ -346,19 +511,66 @@ class PhoneSync private constructor(context: Context) {
     /** Both phones changed this match: keep this phone's version, or the other one. */
     suspend fun choose(key: String, thisPhone: Boolean) {
         lock.withLock {
-            val g = group ?: return
-            val other = g.conflicts[key] ?: return
+            val g = groups().firstOrNull { key in it.conflicts } ?: return
+            val other = g.conflicts.getValue(key)
             if (thisPhone) {
-                g.entries[key] = Entry(other.rev, "", g.me)
+                marks.own[key] = marks.tag
+                g.entries[key] = Entry(other.rev, "", other.owner, other.live)
             } else {
-                db.withTransaction { write(key, readLocal()[key], other.data) }
-                g.entries[key] = Entry(other.rev, SyncCodec.hash(other.data), other.owner)
+                db.withTransaction { write(key, readLocal(g.only)[key], other.data) }
+                marks.own[key] = other.owner
+                setLink(key, other.live)
+                g.entries[key] = Entry(other.rev, SyncCodec.hash(other.data), other.owner, other.live)
             }
             g.conflicts.remove(key)
-            save(g)
+            save()
         }
         publish()
         wake.trySend(Unit)
+    }
+
+    // ---- Live links: each match has its own, and it travels with the match ----
+
+    /** [channel]: the "ID:key" to use when the match has none yet. */
+    suspend fun setLive(key: String, on: Boolean, channel: String? = null) {
+        lock.withLock {
+            val now = marks.live[key]?.substringBeforeLast(':') ?: channel ?: "${randomText(8).uppercase()}:${randomText(32)}"
+            marks.live[key] = "$now:${if (on) 1 else 0}"
+            save()
+        }
+        publish()
+        wake.trySend(Unit)
+    }
+
+    /** True when the live was stopped, not just moved to another phone. */
+    suspend fun isLiveStopped(key: String) = lock.withLock { marks.live[key]?.endsWith(":0") == true }
+
+    suspend fun matchIdFor(key: String): Long? =
+        db.matchDao().getAllMatchesOnce().firstOrNull { SyncCodec.matchKey(it) == key }?.id
+
+    private fun setLink(key: String, link: String) {
+        if (link.isEmpty()) marks.live.remove(key) else marks.live[key] = link
+    }
+
+    private fun linksToSend() = marks.live.filter { (key, link) -> link.endsWith(":1") && !isLocked(key) }.mapValues { it.value.substringBeforeLast(':') }
+
+    // ---- Groups ----
+
+    private fun groups() = listOfNotNull(main) + shares
+    private fun groupsOf(key: String) = groups().filter { it.only == key || key in it.entries || key in it.conflicts }
+    private fun isMe(owner: String) = owner.substringBefore('~') == marks.me
+    private fun isLocked(key: String) = marks.own[key].let { !it.isNullOrEmpty() && !isMe(it) } && groupsOf(key).isNotEmpty()
+
+    /** Matches that are in no group any more belong to this phone again. */
+    private fun tidy() {
+        marks.own.keys.retainAll { groupsOf(it).isNotEmpty() }
+        save()
+    }
+
+    private fun forget(g: Group, key: String) {
+        g.entries.remove(key)
+        marks.own.remove(key)
+        marks.live.remove(key)
     }
 
     /** Runs while the app is on screen: after every change, and every few seconds to fetch news. */
@@ -377,116 +589,183 @@ class PhoneSync private constructor(context: Context) {
                 }
             }
             while (true) {
-                sync(create = false)
-                withTimeoutOrNull(if (matchOpen) 4_000L else 20_000L) { wake.receive() }
+                syncAll()
+                val asking = ui.value.wish?.refused == false
+                withTimeoutOrNull(if (asking) 2_000L else if (matchOpen) 4_000L else 20_000L) { wake.receive() }
             }
         }
     }
 
     // ---- Sync ----
 
-    private suspend fun sync(create: Boolean) = running.withLock {
-        val g = lock.withLock { group } ?: return@withLock
-        val problem = try {
-            exchange(g, create)
+    private suspend fun syncAll() = running.withLock {
+        val list = lock.withLock { groups() }
+        if (list.isEmpty()) return@withLock
+        list.forEach { attempt(it) }
+        lock.withLock {
+            closeEnded()
+            wish?.let { w ->
+                if (!isLocked(w.key)) {
+                    wish = null
+                    _messages.tryEmit("You are scoring now")
+                } else if (groupsOf(w.key).any { g -> g.asks.any { it.key == w.key && it.refused && isMe(it.owner) } }) {
+                    wish = w.copy(refused = true)
+                }
+            }
+        }
+        publish()
+        if (list.size > 1 && list.any { it.news }) wake.trySend(Unit) // pass the news on to the other groups
+    }
+
+    private suspend fun attempt(g: Group) {
+        g.news = false
+        g.error = try {
+            exchange(g)
+            g.make = false
+            g.syncedAt = System.currentTimeMillis()
             ""
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpError) {
-            if (e.status == 404) "gone" else "server"
+            if (e.status == 404) "gone" else if (e.status == WHOLE_PHONE) "all" else "server"
         } catch (e: IOException) {
             "offline"
         } catch (e: Exception) {
             "server"
         }
-        lock.withLock {
-            if (group === g) {
-                error = problem
-                if (problem.isEmpty()) syncedAt = System.currentTimeMillis()
-            }
-        }
-        publish()
     }
 
-    private suspend fun exchange(g: Group, create: Boolean) {
+    /** Shared matches that were stopped or deleted, or ended a day ago, leave their group. This phone keeps its copy. */
+    private suspend fun closeEnded() {
+        if (shares.isEmpty()) return
+        val matches = (db.matchDao().getAllMatchesOnce() + db.matchDao().getDeletedMatchesOnce()).associateBy { SyncCodec.matchKey(it) }
+        val dayAgo = System.currentTimeMillis() - 86_400_000L
+        val ended = shares.filter { g ->
+            val m = matches[g.only]
+            g.gone || g.error == "gone" || (m != null && m.status == "COMPLETED" && m.updatedAt < dayAgo)
+        }
+        if (ended.isEmpty()) return
+        shares.removeAll(ended)
+        ended.forEach { g ->
+            g.closed = true
+            val key = g.only
+            if (key == null || g.host) return@forEach
+            if (groupsOf(key).isEmpty()) marks.live.remove(key) // the live link stays with the owner
+            val m = matches[key]
+            if (m != null && !m.isDeleted && m.updatedAt >= dayAgo) {
+                _messages.tryEmit("${m.teamAName} vs ${m.teamBName} is not shared any more. This phone keeps its own copy.")
+            }
+        }
+        tidy()
+    }
+
+    private suspend fun exchange(g: Group) {
         var more = false
         for (turn in 0 until 200) {
             val changes = JSONArray()
             val sent = HashMap<String, Entry>()
-            val since = lock.withLock {
-                if (group !== g) return
-                val now = readLocal()
-                if (now.isEmpty() && g.entries.isNotEmpty()) {
+            val (since, say) = lock.withLock {
+                if (g.closed) return
+                val only = g.only
+                val now = readLocal(only)
+                if (only == null && now.isEmpty() && g.entries.isNotEmpty()) {
                     // This phone's data was wiped: fetch everything again instead of deleting it on the other phones
                     g.entries.clear()
                     g.conflicts.clear()
                     g.since = 0L
                 }
                 // A new phone listens before it speaks
-                if (g.since > 0L || turn > 0) collectChanges(g, now, changes, sent)
-                g.since
+                if (g.since > 0L || turn > 0) {
+                    // Someone scoring for another person deleted their copy: leave, without deleting it for the owner
+                    if (only != null && !g.host && now[only]?.data?.optBoolean("isDeleted") != false) {
+                        g.gone = true
+                        return
+                    }
+                    collectChanges(g, now, changes, sent)
+                }
+                g.since to g.say
             }
-            if (turn > 0 && changes.length() == 0 && !more) return
+            if (turn > 0 && changes.length() == 0 && !more && say == null) return
 
-            val request = JSONObject().put("since", since).put("changes", changes).put("create", create)
+            val request = JSONObject().put("since", since).put("changes", changes).put("create", g.make)
+            if (g.make) g.only?.let { request.put("only", it) }
+            if (say != null) request.put("ask", say)
             val reply = withContext(Dispatchers.IO) { post(g.code, request) }
+            val scope = reply.optString("only")
+            if (g.oneOnly && scope.isEmpty()) throw HttpError(WHOLE_PHONE)
 
             lock.withLock {
-                if (group !== g) return
-                try {
-                    receive(g, reply, sent)
-                } catch (e: Exception) {
-                    if (group === g) group = load() ?: g // nothing was written, so forget what was noted
-                    throw e
-                }
+                if (g.closed) return
+                if (g.say === say) g.say = null
+                if (scope.isNotEmpty()) g.only = scope // the code of one shared match: never send anything else
+                val asks = reply.optJSONArray("asks") ?: JSONArray()
+                g.asks = (0 until asks.length()).map { asks.getJSONObject(it) }
+                    .map { Ask(it.optString("k"), it.optString("o"), it.optLong("t"), it.optInt("no") == 1) }
+                receive(g, reply, sent)
             }
             more = reply.optBoolean("more")
+            if (g.gone) return
         }
     }
 
     private fun collectChanges(g: Group, now: Map<String, Local>, changes: JSONArray, sent: MutableMap<String, Entry>) {
         var size = 0
-        fun add(key: String, base: Long, owner: String, data: JSONObject?, hash: String) {
+        fun add(key: String, base: Long, data: JSONObject?, hash: String) {
             val length = data?.toString()?.length ?: 100
             if (changes.length() > 0 && (size + length > 400_000 || changes.length() >= 300)) return // next turn
             size += length
+            val isMatch = key.startsWith("m:")
+            val owner = if (isMatch) marks.own.getOrPut(key) { marks.tag } else ""
+            val live = if (isMatch) marks.live[key].orEmpty() else ""
             changes.put(
                 JSONObject().put("k", key).put("base", base)
-                    .put("v", JSONObject().put("o", owner).put("d", data ?: JSONObject.NULL))
+                    .put("v", JSONObject().put("o", owner).put("l", live).put("d", data ?: JSONObject.NULL))
             )
-            sent[key] = Entry(base, hash, owner)
+            sent[key] = Entry(base, hash, owner, live)
         }
         now.forEach { (key, local) ->
+            if (key in g.conflicts) return@forEach
             val e = g.entries[key]
-            if (key !in g.conflicts && (e == null || e.hash != local.hash)) {
-                add(key, e?.rev ?: 0L, e?.owner ?: g.me, local.data, local.hash)
-            }
+            val changed = e == null || e.hash != local.hash ||
+                (key.startsWith("m:") && (e.owner != marks.own.getOrPut(key) { marks.tag } || e.live != marks.live[key].orEmpty()))
+            if (changed) add(key, e?.rev ?: 0L, local.data, local.hash)
         }
-        g.entries.forEach { (key, e) -> if (key !in now) add(key, e.rev, g.me, null, "") }
+        g.entries.forEach { (key, e) -> if (key !in now) add(key, e.rev, null, "") }
     }
 
     private suspend fun receive(g: Group, reply: JSONObject, sent: Map<String, Entry>) {
-        reply.optJSONObject("ok")?.let { ok ->
-            ok.keys().forEach { key ->
-                val s = sent[key] ?: return@forEach
-                if (s.hash.isEmpty()) {
-                    g.entries.remove(key)
-                } else {
-                    // Taken over while this was being sent? Then send that next
-                    val owner = g.entries[key]?.owner ?: s.owner
-                    g.entries[key] = Entry(ok.getLong(key), if (owner == s.owner) s.hash else "", owner)
+        val entries = HashMap(g.entries)
+        val conflicts = LinkedHashMap(g.conflicts)
+        val own = HashMap(marks.own)
+        val live = HashMap(marks.live)
+        try {
+            reply.optJSONObject("ok")?.let { ok ->
+                ok.keys().forEach { key ->
+                    val s = sent[key] ?: return@forEach
+                    if (s.hash.isEmpty()) forget(g, key) else g.entries[key] = Entry(ok.getLong(key), s.hash, s.owner, s.live)
                 }
             }
-        }
-        val docs = reply.optJSONArray("docs") ?: JSONArray()
-        if (docs.length() > 0) {
-            db.withTransaction {
-                val now = readLocal().toMutableMap()
-                for (i in 0 until docs.length()) receiveOne(g, now, docs.getJSONObject(i))
+            val docs = reply.optJSONArray("docs") ?: JSONArray()
+            if (docs.length() > 0) {
+                db.withTransaction {
+                    val now = readLocal(g.only).toMutableMap()
+                    for (i in 0 until docs.length()) receiveOne(g, now, docs.getJSONObject(i))
+                }
+                g.news = true
             }
+        } catch (e: Exception) { // nothing was written, so forget what was noted
+            g.entries.clear()
+            g.entries.putAll(entries)
+            g.conflicts.clear()
+            g.conflicts.putAll(conflicts)
+            marks.own.clear()
+            marks.own.putAll(own)
+            marks.live.clear()
+            marks.live.putAll(live)
+            throw e
         }
         g.since = reply.getLong("rev")
-        save(g)
+        save()
     }
 
     private suspend fun receiveOne(g: Group, now: MutableMap<String, Local>, doc: JSONObject) {
@@ -494,33 +773,52 @@ class PhoneSync private constructor(context: Context) {
         val rev = doc.getLong("rev")
         val value = doc.getJSONObject("v")
         val owner = value.optString("o")
+        val live = value.optString("l")
         val entry = g.entries[key]
         val mine = now[key]
-        if (entry != null && rev <= entry.rev) return
-        val data = value.optJSONObject("d")?.let { SyncCodec.clean(key, it) }
+        val only = g.only
+        if ((only != null && key != only) || (entry != null && rev <= entry.rev)) return
+        val raw = value.optJSONObject("d")
+        // The owner removed a shared match: stop here and keep this phone's copy
+        if (only != null && !g.host && (raw == null || raw.optBoolean("isDeleted"))) {
+            g.gone = true
+            return
+        }
+        val data = raw?.let { SyncCodec.clean(key, it) }
         val hash = data?.let { SyncCodec.hash(it) } ?: ""
 
+        fun note(h: String) {
+            g.entries[key] = Entry(rev, h, owner, live)
+        }
         suspend fun store(record: JSONObject?) {
             val id = write(key, mine, record)
             if (record == null) now.remove(key) else now[key] = Local(id, record, SyncCodec.hash(record))
         }
 
         g.conflicts.remove(key)
+        if (data != null && key.startsWith("m:")) {
+            // A take-over or Make Live tapped here since the last sync stays; everything else comes from the other phone
+            if (entry == null || marks.own.getOrPut(key) { marks.tag } == entry.owner) marks.own[key] = owner
+            if (entry == null || marks.live[key].orEmpty() == entry.live) setLink(key, live)
+        }
         when {
             mine == null -> if (data == null) {
-                g.entries.remove(key)
+                forget(g, key)
             } else {
                 store(data)
-                g.entries[key] = Entry(rev, hash, owner)
+                note(hash)
             }
-            data != null && hash == mine.hash -> g.entries[key] = Entry(rev, hash, owner)
+            data != null && hash == mine.hash -> note(hash)
             // Nothing new on this phone, or a player (the other phone's details win)
             (entry != null && entry.hash == mine.hash) || (data != null && key.startsWith("p:")) -> {
                 store(data)
-                if (data == null) g.entries.remove(key) else g.entries[key] = Entry(rev, hash, owner)
+                if (data == null) forget(g, key) else note(hash)
             }
             // Deleted there, changed here: keep it
-            data == null -> g.entries[key] = Entry(rev, "", g.me)
+            data == null -> {
+                if (key.startsWith("m:")) marks.own[key] = marks.tag
+                note("")
+            }
             // Both changed the squad: keep everyone
             key.startsWith("t:") -> {
                 val theirs = data.getString("playersSerialized")
@@ -532,27 +830,31 @@ class PhoneSync private constructor(context: Context) {
                     )
                 }
                 store(SyncCodec.team(merged))
-                g.entries[key] = Entry(rev, hash, owner)
+                note(hash)
             }
             // Both scored this match: the user picks
-            else -> g.conflicts[key] = Other(rev, owner, data)
+            else -> g.conflicts[key] = Other(rev, owner, live, data)
         }
     }
 
     // ---- This phone's data ----
 
-    private suspend fun readLocal(): Map<String, Local> {
+    /** [only]: just that match. Tournament matches are in no main group, but one can be shared on its own. */
+    private suspend fun readLocal(only: String?): Map<String, Local> {
         val out = LinkedHashMap<String, Local>()
         fun add(key: String, id: Long, data: JSONObject) {
             if (key !in out && SyncCodec.fits(key)) out[key] = Local(id, data, SyncCodec.hash(data))
         }
-        db.playerProfileDao().getAllProfilesOnce().sortedBy { it.id }.forEach { add(SyncCodec.playerKey(it), it.id, SyncCodec.player(it)) }
-        db.savedTeamDao().getAllTeamsOnce().sortedBy { it.id }.forEach { add(SyncCodec.teamKey(it), it.id, SyncCodec.team(it)) }
-        val balls = db.matchDao().getAllBallsOnce().groupBy { it.matchId }
-        (db.matchDao().getAllMatchesOnce() + db.matchDao().getDeletedMatchesOnce())
-            .filter { it.tournamentId == null }
+        if (only == null) {
+            db.playerProfileDao().getAllProfilesOnce().sortedBy { it.id }.forEach { add(SyncCodec.playerKey(it), it.id, SyncCodec.player(it)) }
+            db.savedTeamDao().getAllTeamsOnce().sortedBy { it.id }.forEach { add(SyncCodec.teamKey(it), it.id, SyncCodec.team(it)) }
+        }
+        val matches = (db.matchDao().getAllMatchesOnce() + db.matchDao().getDeletedMatchesOnce())
+            .filter { if (only == null) it.tournamentId == null else SyncCodec.matchKey(it) == only }
             .sortedBy { it.id }
-            .forEach { add(SyncCodec.matchKey(it), it.id, SyncCodec.match(it, balls[it.id].orEmpty())) }
+        val balls = if (only == null) db.matchDao().getAllBallsOnce().groupBy { it.matchId }
+        else matches.associate { it.id to db.matchDao().getBallsForMatch(it.id) }
+        matches.forEach { add(SyncCodec.matchKey(it), it.id, SyncCodec.match(it, balls[it.id].orEmpty())) }
         return out
     }
 
@@ -584,7 +886,12 @@ class PhoneSync private constructor(context: Context) {
             return oldId
         }
         val match = SyncCodec.match(data)
-        val id = if (oldId == 0L) dao.insertMatch(match) else oldId.also { dao.updateMatch(match.copy(id = it)) }
+        val id = if (oldId == 0L) {
+            dao.insertMatch(match)
+        } else {
+            dao.updateMatch(match.copy(id = oldId, tournamentId = dao.getMatchById(oldId)?.tournamentId))
+            oldId
+        }
         // Only the balls that differ are replaced
         val before = dao.getBallsForMatch(id)
         val after = SyncCodec.balls(data, id)
@@ -596,24 +903,38 @@ class PhoneSync private constructor(context: Context) {
 
     // ---- What the screens show ----
 
-    private suspend fun publish() {
-        val g = lock.withLock { group }
-        val key = g?.let { lock.withLock { it.conflicts.keys.firstOrNull() } }
-        val conflict = if (g != null && key != null) describe(g, key) else null
-        lock.withLock { _ui.value = uiOf(group, conflict.takeIf { group === g }) }
+    private suspend fun publish() = lock.withLock {
+        val conflict = groups().firstOrNull { it.conflicts.isNotEmpty() }?.let { describe(it, it.conflicts.keys.first()) }
+        _ui.value = uiOf(conflict, firstRequest())
+        _liveLinks.value = linksToSend()
     }
 
-    private fun uiOf(g: Group?, conflict: SyncConflict?) = PhoneSyncUi(
-        code = g?.code,
-        error = error,
-        syncedAt = syncedAt,
-        scoredElsewhere = g?.entries.orEmpty().filter { (key, e) -> key.startsWith("m:") && e.owner != g?.me }.keys.toSet(),
+    private suspend fun firstRequest(): ScoreRequest? {
+        val asks = groups().flatMap { it.asks }
+            .filter { !it.refused && !isMe(it.owner) && !isLocked(it.key) && it.key + it.time !in answered }
+        if (asks.isEmpty()) return null
+        val matches = db.matchDao().getAllMatchesOnce().associateBy { SyncCodec.matchKey(it) }
+        return asks.firstNotNullOfOrNull { a ->
+            matches[a.key]?.let { ScoreRequest(a.key, "${it.teamAName} vs ${it.teamBName}", a.owner.substringAfter('~', ""), a.owner, a.time) }
+        }
+    }
+
+    private fun uiOf(conflict: SyncConflict?, request: ScoreRequest?) = PhoneSyncUi(
+        code = main?.code,
+        error = main?.error.orEmpty(),
+        syncedAt = main?.syncedAt ?: 0L,
+        name = marks.name,
+        scoredElsewhere = marks.own.filterKeys { isLocked(it) }.mapValues { it.value.substringAfter('~', "") },
+        offline = marks.own.keys.filter { key -> groupsOf(key).let { g -> g.isNotEmpty() && g.all { it.error.isNotEmpty() } } }.toSet(),
+        shared = shares.mapNotNull { g -> g.only?.let { it to SharedMatch(g.code, g.host) } }.toMap(),
+        wish = wish,
+        request = request,
         conflict = conflict
     )
 
     private suspend fun describe(g: Group, key: String): SyncConflict? {
-        val other = lock.withLock { g.conflicts[key] }?.data ?: return null
-        val mine = readLocal()[key]?.data ?: return null
+        val other = g.conflicts[key]?.data ?: return null
+        val mine = readLocal(g.only)[key]?.data ?: return null
         fun line(o: JSONObject): String {
             val inn = CricketEngine.computeMatchSnapshot(SyncCodec.match(o), SyncCodec.balls(o, 0L)).activeInnings
             return "${inn.battingTeamName} ${inn.totalRuns}/${inn.wickets} (${inn.oversFormatted})"
@@ -623,25 +944,59 @@ class PhoneSync private constructor(context: Context) {
 
     // ---- Saved state and network ----
 
-    private fun save(g: Group) {
-        val entries = JSONObject()
-        g.entries.forEach { (key, e) -> entries.put(key, JSONObject().put("rev", e.rev).put("h", e.hash).put("o", e.owner)) }
-        val conflicts = JSONObject()
-        g.conflicts.forEach { (key, c) -> conflicts.put(key, JSONObject().put("rev", c.rev).put("o", c.owner).put("d", c.data)) }
-        val state = JSONObject().put("code", g.code).put("me", g.me).put("since", g.since).put("e", entries).put("c", conflicts)
+    private fun save() {
+        val state = JSONObject()
+            .put(
+                "marks",
+                JSONObject().put("me", marks.me).put("name", marks.name)
+                    .put("own", JSONObject(marks.own.toMap())).put("live", JSONObject(marks.live.toMap()))
+            )
+            .put("shares", JSONArray().also { list -> shares.forEach { list.put(toJson(it)) } })
+        main?.let { state.put("main", toJson(it)) }
         prefs.edit().putString("state", state.toString()).apply()
     }
 
-    private fun load(): Group? = runCatching {
-        val o = JSONObject(prefs.getString("state", null) ?: return null)
-        Group(o.getString("code"), o.getString("me")).apply {
-            since = o.getLong("since")
-            val e = o.getJSONObject("e")
-            e.keys().forEach { key -> e.getJSONObject(key).let { entries[key] = Entry(it.getLong("rev"), it.getString("h"), it.getString("o")) } }
-            val c = o.getJSONObject("c")
-            c.keys().forEach { key -> c.getJSONObject(key).let { conflicts[key] = Other(it.getLong("rev"), it.getString("o"), it.getJSONObject("d")) } }
+    private fun toJson(g: Group): JSONObject {
+        val entries = JSONObject()
+        g.entries.forEach { (key, e) -> entries.put(key, JSONObject().put("rev", e.rev).put("h", e.hash).put("o", e.owner).put("l", e.live)) }
+        val conflicts = JSONObject()
+        g.conflicts.forEach { (key, c) -> conflicts.put(key, JSONObject().put("rev", c.rev).put("o", c.owner).put("l", c.live).put("d", c.data)) }
+        return JSONObject().put("code", g.code).put("only", g.only.orEmpty()).put("host", g.host)
+            .put("since", g.since).put("e", entries).put("c", conflicts)
+    }
+
+    private fun toGroup(o: JSONObject) = Group(o.getString("code")).apply {
+        only = o.optString("only").ifEmpty { null }
+        host = o.optBoolean("host")
+        since = o.getLong("since")
+        val e = o.getJSONObject("e")
+        e.keys().forEach { key -> e.getJSONObject(key).let { entries[key] = Entry(it.getLong("rev"), it.getString("h"), it.getString("o"), it.optString("l")) } }
+        val c = o.getJSONObject("c")
+        c.keys().forEach { key -> c.getJSONObject(key).let { conflicts[key] = Other(it.getLong("rev"), it.getString("o"), it.optString("l"), it.getJSONObject("d")) } }
+    }
+
+    private fun load() {
+        runCatching {
+            val o = JSONObject(prefs.getString("state", null) ?: return)
+            if (o.has("code")) { // saved before matches could be shared one by one
+                val old = toGroup(o)
+                marks = Marks(o.getString("me"))
+                old.entries.forEach { (key, e) -> if (key.startsWith("m:")) marks.own[key] = e.owner }
+                main = old
+                return
+            }
+            val m = o.getJSONObject("marks")
+            val saved = Marks(m.getString("me"))
+            saved.name = m.optString("name")
+            m.getJSONObject("own").let { own -> own.keys().forEach { saved.own[it] = own.getString(it) } }
+            m.getJSONObject("live").let { live -> live.keys().forEach { saved.live[it] = live.getString(it) } }
+            val list = o.getJSONArray("shares")
+            val groups = (0 until list.length()).map { toGroup(list.getJSONObject(it)) }
+            main = o.optJSONObject("main")?.let { toGroup(it) }
+            marks = saved
+            shares.addAll(groups)
         }
-    }.getOrNull()
+    }
 
     private fun post(code: String, body: JSONObject): JSONObject {
         val conn = URL("${CloudLivePublisher.BASE_URL}/api/sync/$code").openConnection() as HttpURLConnection
@@ -666,6 +1021,8 @@ class PhoneSync private constructor(context: Context) {
     }
 
     companion object {
+        private const val WHOLE_PHONE = -1
+
         @Volatile
         private var instance: PhoneSync? = null
 
@@ -674,7 +1031,7 @@ class PhoneSync private constructor(context: Context) {
 
         /** Before this phone's data is cleared or replaced, so the other phones keep theirs. */
         suspend fun disconnectCurrent() {
-            instance?.disconnect()
+            instance?.leaveAll()
         }
     }
 }

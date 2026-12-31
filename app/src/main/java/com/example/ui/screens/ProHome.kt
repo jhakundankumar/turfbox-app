@@ -169,7 +169,7 @@ internal fun ProHome(
                     ProDivider()
                     ProRow(
                         title = "Receive a match",
-                        subtitle = "Take over scoring by QR or Bluetooth",
+                        subtitle = "Score a match by link, QR or Bluetooth",
                         icon = LucideIcons.Bluetooth,
                         onClick = onReceiveMatch,
                         modifier = Modifier.testTag("home_receive_match_button")

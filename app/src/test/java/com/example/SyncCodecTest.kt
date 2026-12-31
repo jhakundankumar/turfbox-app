@@ -37,6 +37,14 @@ class SyncCodecTest {
     }
 
     @Test
+    fun theCodeIsFoundInALinkOrTypedText() {
+        assertEquals("acdfwznpvdy5", SyncCodec.codeIn(SyncCodec.shareUrl("acdfwznpvdy5")))
+        assertEquals("acdfwznpvdy5", SyncCodec.codeIn("Score Lions vs Tigers with me: " + SyncCodec.shareUrl("acdfwznpvdy5")))
+        assertEquals("acdfwznpvdy5", SyncCodec.codeIn(" ACDF wznp-vdy5 "))
+        assertEquals(null, SyncCodec.codeIn("acdf"))
+    }
+
+    @Test
     fun hashIgnoresOnlyTheTimeOfTheLastChange() {
         val a = SyncCodec.match(match, balls)
         assertEquals(SyncCodec.hash(a), SyncCodec.hash(SyncCodec.clean("m:x", JSONObject(a.toString()).put("updatedAt", 5L).put("unknown", 1))))

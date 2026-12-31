@@ -33,6 +33,9 @@ enum class LiveDiscoveryTransport {
     WIFI_DIRECT
 }
 
+/** One match on the internet: its own viewer link, and the mistakes viewers flagged. */
+data class CloudLive(val url: String, val reports: List<String> = emptyList())
+
 data class HostBroadcastState(
     val isLive: Boolean = false,
     val matchId: Long? = null,
@@ -48,8 +51,23 @@ data class HostBroadcastState(
     val p2pStatusText: String? = null,
     val p2pGroupName: String? = null,
     /** Mistakes flagged by internet viewers; read-only viewers can only suggest, the scorer decides. */
-    val viewerReports: List<String> = emptyList()
+    val viewerReports: List<String> = emptyList(),
+    /** Every match this phone sends to the internet, by match id. Wi-Fi and Wi-Fi Direct carry only [matchId]. */
+    val cloud: Map<Long, CloudLive> = emptyMap()
 ) {
+    /** What the scoring screen of one match shows. */
+    fun forMatch(id: Long): HostBroadcastState {
+        val live = cloud[id]
+        return when {
+            isLive && matchId == id -> copy(cloudUrl = live?.url, viewerReports = live?.reports.orEmpty())
+            live != null -> HostBroadcastState(isLive = true, matchId = id, cloudUrl = live.url, viewerReports = live.reports)
+            else -> HostBroadcastState(errorMessage = errorMessage)
+        }
+    }
+
+    /** What the home screen shows: live when any match is. */
+    fun anyMatch() = copy(isLive = isLive || cloud.isNotEmpty())
+
     val liveUrls: List<String>
         get() = listOfNotNull(cloudUrl) +
             if (port > 0) hostAddresses.map { "http://$it:$port" } else emptyList()
