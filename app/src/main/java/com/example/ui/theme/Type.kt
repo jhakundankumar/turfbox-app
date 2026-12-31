@@ -166,10 +166,10 @@ val PlaygroundTypography = TurfBoxTypography.run {
     )
 }
 
-// Screens hard-code these families; in Playground they become Fredoka / Nunito, elsewhere unchanged.
+// Screens hard-code these families; Playground and Pro swap in their own fonts, elsewhere unchanged.
 val BarlowCondensedFontFamily: FontFamily
-    @Composable get() = if (isPlayground()) FredokaFontFamily else BarlowCondensedBase
+    @Composable get() = if (isPlayground()) FredokaFontFamily else if (isPro()) ProFontFamily else BarlowCondensedBase
 val JetBrainsMonoFontFamily: FontFamily
-    @Composable get() = if (isPlayground()) FredokaFontFamily else JetBrainsMonoBase
+    @Composable get() = if (isPlayground()) FredokaFontFamily else if (isPro()) ProFontFamily else JetBrainsMonoBase
 val PlusJakartaSansFontFamily: FontFamily
-    @Composable get() = if (isPlayground()) NunitoFontFamily else PlusJakartaSansBase
+    @Composable get() = if (isPlayground()) NunitoFontFamily else if (isPro()) ProFontFamily else PlusJakartaSansBase

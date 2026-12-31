@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
@@ -37,8 +39,9 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,9 +91,19 @@ import com.example.ui.screens.TournamentDetailScreen
 import com.example.ui.screens.TournamentsScreen
 import com.example.ui.screens.TransferMatchSenderScreen
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.GlassBackdrop
+import com.example.ui.theme.GlassPanel
+import com.example.ui.theme.LocalFloatingBarInset
+import com.example.ui.theme.ProSpace
+import com.example.ui.theme.ProType
 import com.example.ui.theme.LocalTurfScoreColors
 import com.example.ui.theme.TurfAppPrefs
 import com.example.ui.theme.TurfBoxTheme
+import com.example.ui.theme.glassSource
+import com.example.ui.theme.isDarkNow
+import com.example.ui.theme.isPro
+import com.example.ui.theme.pro
+import com.example.ui.theme.rememberGlassBackdrop
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.LiveMatchesViewModel
 import com.example.ui.viewmodel.PlayersViewModel
@@ -142,10 +156,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             var currentTheme by remember { mutableStateOf(initialTheme) }
             var appPrefs by remember { mutableStateOf(initialAppPrefs) }
+            val isDark = currentTheme.isDarkNow()
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = !currentTheme.isDark
-                controller.isAppearanceLightNavigationBars = !currentTheme.isDark
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
             }
             TurfBoxTheme(themeMode = currentTheme, appPrefs = appPrefs) {
                 TurfBoxApp(
@@ -215,12 +230,15 @@ fun TurfBoxApp(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
+        // Pro floats a glass bar over the content, so lists scroll behind it.
+        val glassNav = isPro() && showChromeNav && !useNavRail
+        val backdrop = rememberGlassBackdrop()
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (showChromeNav && !useNavRail) {
+                if (showChromeNav && !useNavRail && !glassNav) {
                     FloatingPillBottomBar(
                         destinations = topLevelDestinations,
                         currentRoute = currentRoute,
@@ -229,10 +247,16 @@ fun TurfBoxApp(
                 }
             }
         ) { innerPadding ->
+            CompositionLocalProvider(
+                LocalFloatingBarInset provides if (glassNav) innerPadding.calculateBottomPadding() + 88.dp else 0.dp
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .then(if (glassNav) Modifier.glassSource(backdrop).background(MaterialTheme.colorScheme.background) else Modifier)
+                    .padding(
+                        if (glassNav) PaddingValues(top = innerPadding.calculateTopPadding()) else innerPadding
+                    )
             ) {
                 if (showChromeNav && useNavRail) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
@@ -527,6 +551,51 @@ fun TurfBoxApp(
                             }
                         )
                     }
+                }
+            }
+            }
+        }
+
+        if (glassNav) {
+            ProBottomBar(topLevelDestinations, currentRoute, ::navigateTopLevel, backdrop, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+@Composable
+private fun ProBottomBar(
+    destinations: List<TopLevelDestination>,
+    currentRoute: String,
+    onSelect: (String) -> Unit,
+    backdrop: GlassBackdrop,
+    modifier: Modifier = Modifier
+) {
+    val t = pro
+    GlassPanel(
+        backdrop = backdrop,
+        shape = RoundedCornerShape(32.dp),
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = ProSpace.m, vertical = ProSpace.s)
+            .fillMaxWidth()
+    ) {
+        Row(Modifier.padding(ProSpace.s), horizontalArrangement = Arrangement.spacedBy(ProSpace.s)) {
+            destinations.forEach { dest ->
+                val selected = currentRoute == dest.route
+                val ink = if (selected) t.accentForeground else t.textPrimary
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(if (selected) t.accent else Color.Transparent)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(dest.route) })
+                        .heightIn(min = 56.dp)
+                        .padding(top = 6.dp)
+                        .testTag("nav_${dest.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(dest.unselectedIcon, null, Modifier.size(24.dp), ink)
+                    Text(dest.label, color = ink, style = ProType.caption, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

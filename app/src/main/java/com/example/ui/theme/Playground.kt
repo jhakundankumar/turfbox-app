@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -152,7 +153,8 @@ fun playKeyFill(label: String): Color? {
 
 /** Fredoka in Playground, else [default]. For hard-coded score fonts. */
 @Composable
-fun playFont(default: FontFamily): FontFamily = if (isPlayground()) FredokaFontFamily else default
+fun playFont(default: FontFamily): FontFamily =
+    if (isPlayground()) FredokaFontFamily else if (isPro()) ProFontFamily else default
 
 /** Thick ink outline in Playground, else [default]. */
 @Composable
@@ -213,6 +215,15 @@ fun Button(
     content: @Composable RowScope.() -> Unit
 ) {
     val src = interactionSource ?: remember { MutableInteractionSource() }
+    if (isPro()) {
+        val isError = colors.containerColor == MaterialTheme.colorScheme.error
+        M3Button(
+            onClick, modifier.heightIn(min = 48.dp), enabled, ProCardShape,
+            if (isError) colors.copy(contentColor = MaterialTheme.colorScheme.onError) else colors,
+            null, border, contentPadding, src, content
+        )
+        return
+    }
     if (!isPlayground()) {
         M3Button(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, src, content)
         return
@@ -258,6 +269,13 @@ fun OutlinedButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val src = interactionSource ?: remember { MutableInteractionSource() }
+    if (isPro()) {
+        M3OutlinedButton(
+            onClick, modifier.heightIn(min = 48.dp), enabled, ProCardShape, colors, null,
+            border ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outline), contentPadding, src, content
+        )
+        return
+    }
     if (!isPlayground()) {
         M3OutlinedButton(onClick, modifier, enabled, shape, colors, elevation, border ?: ButtonDefaults.outlinedButtonBorder, contentPadding, src, content)
         return
@@ -290,6 +308,10 @@ fun Card(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (isPro()) {
+        M3Card(modifier, shape, colors, CardDefaults.cardElevation(0.dp), proCardBorder(border), content)
+        return
+    }
     if (!isPlayground()) {
         M3Card(modifier, shape, colors, elevation, border, content)
         return
@@ -304,7 +326,7 @@ fun Card(
     )
 }
 
-/** Material Icon, swapped for a colour sticker in Playground when one exists. */
+/** Material Icon, swapped for a colour sticker in Playground and a Lucide outline in Pro when one exists. */
 @Composable
 fun Icon(
     imageVector: ImageVector,
@@ -314,7 +336,10 @@ fun Icon(
 ) {
     val sticker = if (isPlayground()) PlaygroundIcons.forMaterial(imageVector.name) else null
     if (sticker != null) M3Icon(sticker, contentDescription, modifier, tint = Color.Unspecified)
-    else M3Icon(imageVector, contentDescription, modifier, tint)
+    else {
+        val vector = if (isPro()) LucideIcons.forMaterial(imageVector.name) ?: imageVector else imageVector
+        M3Icon(vector, contentDescription, modifier, tint)
+    }
 }
 
 // ---- Sticker icons -------------------------------------------------------

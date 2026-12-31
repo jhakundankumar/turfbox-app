@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import android.widget.Toast
-import androidx.compose.material3.AlertDialog
+import com.example.ui.theme.AlertDialog
 import com.example.ui.theme.playBorder
 import com.example.ui.theme.playPressable
 import com.example.ui.theme.Button
@@ -55,7 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -767,7 +767,7 @@ private fun SetupSquadsAndTossStep(
                     modifier = Modifier.fillMaxWidth().testTag("setup_auto_pick_teams"),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("⚖  Auto pick fair teams", fontWeight = FontWeight.Bold)
+                    Text(com.example.ui.theme.plainInPro("⚖  Auto pick fair teams"), fontWeight = FontWeight.Bold)
                 }
             }
 

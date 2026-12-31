@@ -76,7 +76,7 @@ import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -107,7 +107,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.AlertDialog
+import com.example.ui.theme.AlertDialog
 import androidx.compose.material3.FilterChip
 import com.example.data.live.HostBroadcastState
 import com.example.data.live.WifiDirectPermissionHelper
@@ -132,6 +132,7 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTurfAppPrefs
 import com.example.ui.theme.LocalTurfScoreColors
 import com.example.ui.theme.ThemePickerDialog
+import com.example.ui.theme.isPro
 import com.example.ui.viewmodel.ScoringUiState
 import com.example.ui.viewmodel.ScoringViewModel
 import java.util.Locale
@@ -493,7 +494,45 @@ fun LiveScoringScreen(
                                         .widthIn(max = 620.dp)
                                 ) {
                     // Header + Scoreboard Area
-                    if (isDaylight) {
+                    if (isPro()) {
+                        ProScoringTopBar(
+                            snapshot = snapshot,
+                            broadcastState = broadcastState,
+                            isLive = isThisMatchLive,
+                            onBack = onBack,
+                            onGoLive = {
+                                triggerHaptic()
+                                handleMakeLiveClick(isThisMatchLive)
+                            },
+                            onShowLive = {
+                                triggerHaptic()
+                                showLiveQrDialog = true
+                            },
+                            onOpenScorecard = { onOpenFullScorecard(snapshot.match.id) },
+                            onOpenMenu = { showOverflowMenu = true }
+                        ) {
+                            ScoringOverflowDropdown(
+                                expanded = showOverflowMenu,
+                                onDismiss = { showOverflowMenu = false },
+                                onOpenInsights = { onOpenFullScorecard(snapshot.match.id) },
+                                onShowThemePicker = { showThemeDialog = true },
+                                onShowMasterRules = { showMasterRulesDialog = true },
+                                onExtraBye = { extraDialogType = ExtraType.BYE },
+                                onExtraLegBye = { extraDialogType = ExtraType.LEG_BYE },
+                                onEndOver = {
+                                    triggerHaptic()
+                                    viewModel.advanceOverManually()
+                                },
+                                onDeclare = { viewModel.declareInnings() },
+                                onChangeBatter = { changeBatterInitialIsStriker = true },
+                                onChangeOvers = { showChangeOversDialog = true },
+                                onAddPlayer = { showAddPlayerDialog = true },
+                                onChangeCaptain = { showChangeCaptainDialog = true },
+                                onDeleteMatch = { showDeleteMatchDialog = true },
+                                onTransferMatch = { onTransferMatch(snapshot.match.id) }
+                            )
+                        }
+                    } else if (isDaylight) {
                         DaylightTurfHeaderBanner(
                             snapshot = snapshot,
                             active = active,
@@ -622,6 +661,39 @@ fun LiveScoringScreen(
                             }
                         }
 
+                        if (isPro()) {
+                            ProLivePlay(
+                                snapshot = snapshot,
+                                active = active,
+                                liveError = broadcastState.errorMessage,
+                                isChase = isChaseInnings,
+                                isFinalOver = isTrueFinalOver,
+                                isMasterAllowed = isMasterAllowed,
+                                masterActive = masterActiveNow,
+                                masterRemaining = masterRemaining,
+                                onOpenChaseView = {
+                                    preferStandardInFinalOver = false
+                                    manualChaseDramaMode = true
+                                },
+                                onToggleMaster = {
+                                    triggerHaptic()
+                                    viewModel.toggleMasterOver()
+                                },
+                                onSwapStrike = {
+                                    triggerHaptic()
+                                    viewModel.swapStrike()
+                                },
+                                onChangeBatter = { isStriker ->
+                                    triggerHaptic()
+                                    changeBatterInitialIsStriker = isStriker
+                                },
+                                onAddBatter = {
+                                    triggerHaptic()
+                                    showAddBatterToCreaseDialog = true
+                                },
+                                onChangeBowler = { showBowlerPicker = true }
+                            )
+                        } else {
                         // Status Pills (Final Over Mode / Free Hit / Last Man Standing)
                         AnimatedVisibility(visible = isChaseInnings || active.isFreeHit || active.isLastManActive) {
                             Row(
@@ -859,6 +931,7 @@ fun LiveScoringScreen(
                                 )
                             }
                         }
+                        } // end of the non-Pro layout
                     }
 
                     // Fixed Bottom Dock: Innings Break actions or 3-Row Scoring Keypad
@@ -2530,7 +2603,7 @@ private fun CurrentOverCard(
 }
 
 @Composable
-private fun DashedEmptyBallSlot(size: androidx.compose.ui.unit.Dp) {
+internal fun DashedEmptyBallSlot(size: androidx.compose.ui.unit.Dp) {
     val borderCol = LocalTurfScoreColors.current.surfaceBorder
     Canvas(modifier = Modifier.size(size)) {
         drawCircle(
@@ -2882,6 +2955,10 @@ private fun ScoringKeypadDock(
     onWicket: () -> Unit,
     onUndo: () -> Unit
 ) {
+    if (isPro()) {
+        ProKeypad(enabled, canUndo, compact, onRun, onWide, onNoBall, onWicket, onUndo)
+        return
+    }
     val scoreColors = LocalTurfScoreColors.current
     val keyGap = if (compact) 7.dp else 9.dp
     val keyHeight = if (compact) 48.dp else 56.dp

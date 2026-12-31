@@ -45,7 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,7 +137,7 @@ fun HistoryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 620.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp + com.example.ui.theme.LocalFloatingBarInset.current),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Top Header: Matches + Bin + Scan Button
@@ -693,7 +693,7 @@ fun StatsDashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 620.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp + com.example.ui.theme.LocalFloatingBarInset.current),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "header") {

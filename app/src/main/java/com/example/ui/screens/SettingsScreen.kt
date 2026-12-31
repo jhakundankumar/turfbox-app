@@ -31,7 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.SportsCricket
-import androidx.compose.material3.AlertDialog
+import com.example.ui.theme.AlertDialog
 import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import com.example.ui.theme.Card
@@ -43,7 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -189,19 +189,22 @@ fun SettingsScreen(
             // THEME Section (3 Side-by-Side Visual Preview Cards)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SettingsSectionLabel("THEME")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    AppThemeMode.entries.forEach { mode ->
-                        ThemePreviewCard(
-                            mode = mode,
-                            selected = mode == currentTheme,
-                            onSelect = { onSelectTheme(mode) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_theme_${mode.storageKey}")
-                        )
+                AppThemeMode.entries.chunked(3).forEach { rowModes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowModes.forEach { mode ->
+                            ThemePreviewCard(
+                                mode = mode,
+                                selected = mode == currentTheme,
+                                onSelect = { onSelectTheme(mode) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_theme_${mode.storageKey}")
+                            )
+                        }
+                        repeat(3 - rowModes.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

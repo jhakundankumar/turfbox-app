@@ -38,7 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -64,6 +64,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTurfScoreColors
+import com.example.ui.theme.isPro
 import com.example.ui.viewmodel.HomeUiState
 import java.util.Locale
 
@@ -93,6 +94,17 @@ fun HomeScreen(
     val recentMatches = uiState.allMatches
         .filter { it.match.id != activeLiveMatch?.match?.id && it.match.status != "SCHEDULED" }
         .take(4)
+
+    if (isPro()) {
+        ProHome(
+            uiState = uiState, live = activeLiveMatch, upcoming = upcomingMatches, recent = recentMatches,
+            broadcastState = broadcastState, onStartNewMatch = onStartNewMatch, onOpenTournaments = onOpenTournaments,
+            onOpenMyTeams = onOpenMyTeams, onOpenMatch = onOpenLiveMatch, onOpenLiveMatches = onOpenLiveMatches,
+            onOpenScorecard = onOpenScorecard, onOpenHistory = onOpenHistory, onOpenSettings = onOpenSettings,
+            onReceiveMatch = onReceiveMatch, modifier = modifier
+        )
+        return
+    }
 
     Box(
         modifier = modifier

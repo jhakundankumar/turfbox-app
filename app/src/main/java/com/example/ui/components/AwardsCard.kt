@@ -15,7 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,6 +33,7 @@ import com.example.data.model.MatchSnapshot
 import com.example.ui.photos.PhotoStore
 import com.example.ui.theme.Card
 import com.example.ui.theme.LocalTurfScoreColors
+import com.example.ui.theme.plainInPro
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -90,7 +91,7 @@ private fun AwardRow(matchId: Long, award: MatchAward) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PlayerAvatarBadge(name = award.player, accentColor = scoreColors.limeAccent, size = 40.dp)
             Column(Modifier.weight(1f)) {
-                Text(award.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(plainInPro(award.title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(award.player, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                 Text(award.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -109,7 +110,7 @@ private fun AwardRow(matchId: Long, award: MatchAward) {
             }
         } else {
             TextButton(onClick = pick, modifier = Modifier.testTag("award_photo_${award.id}")) {
-                Text("📷 Add ceremony photo", fontWeight = FontWeight.Bold)
+                Text(plainInPro("📷 Add ceremony photo"), fontWeight = FontWeight.Bold)
             }
         }
     }

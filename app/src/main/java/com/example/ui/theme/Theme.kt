@@ -15,23 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +90,16 @@ enum class AppThemeMode(
         previewCard = Color.White,
         previewPrimary = PlayGrass,
         previewSecondary = PlayTangerine
+    ),
+    PRO(
+        storageKey = "pro",
+        title = "Pro",
+        subtitle = "Clean & focused, follows phone dark/light",
+        isDark = true, // use isDarkNow(); Pro follows the system setting
+        previewBg = ProDark.surface,
+        previewCard = ProDark.surfaceRaised,
+        previewPrimary = ProDark.accent,
+        previewSecondary = ProDark.textSecondary
     );
 
     companion object {
@@ -398,17 +408,20 @@ fun TurfBoxTheme(
     appPrefs: TurfAppPrefs = TurfAppPrefs(),
     content: @Composable () -> Unit
 ) {
+    val proTokens = pro
     val colorScheme = when (themeMode) {
         AppThemeMode.NIGHT_STADIUM -> FloodlightColorScheme
         AppThemeMode.CLASSIC_CRICKET -> ClassicCricketColorScheme
         AppThemeMode.DAYLIGHT_TURF -> DaylightColorScheme
         AppThemeMode.PLAYGROUND -> PlaygroundColorScheme
+        AppThemeMode.PRO -> remember(proTokens) { proColorScheme(proTokens, dark = proTokens === ProDark) }
     }
     val scoreColors = when (themeMode) {
         AppThemeMode.NIGHT_STADIUM -> FloodlightScoreColors
         AppThemeMode.CLASSIC_CRICKET -> ClassicCricketScoreColors
         AppThemeMode.DAYLIGHT_TURF -> DaylightScoreColors
         AppThemeMode.PLAYGROUND -> PlaygroundScoreColors
+        AppThemeMode.PRO -> remember(proTokens) { proScoreColors(proTokens) }
     }
 
     CompositionLocalProvider(
@@ -418,7 +431,11 @@ fun TurfBoxTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = if (themeMode == AppThemeMode.PLAYGROUND) PlaygroundTypography else TurfBoxTypography,
+            typography = when (themeMode) {
+                AppThemeMode.PLAYGROUND -> PlaygroundTypography
+                AppThemeMode.PRO -> ProTypography
+                else -> TurfBoxTypography
+            },
             shapes = TurfBoxShapes,
             content = content
         )
@@ -444,7 +461,10 @@ fun ThemePickerDialog(
             Text("Scoring & App Theme", style = MaterialTheme.typography.titleLarge)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "Switch anytime during a match or scorecard.",
                     style = MaterialTheme.typography.bodySmall,

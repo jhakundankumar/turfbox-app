@@ -30,7 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +61,7 @@ import com.example.data.model.MvpAward
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTurfScoreColors
+import com.example.ui.theme.isPro
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -108,6 +109,18 @@ fun TurfSquareIconButton(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     borderColor: Color = LocalTurfScoreColors.current.surfaceBorder
 ) {
+    if (isPro()) {
+        Box(
+            modifier = modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription, Modifier.size(24.dp), tint)
+        }
+        return
+    }
     Surface(
         modifier = modifier
             .size(44.dp)
@@ -227,7 +240,7 @@ fun BallEventPill(
         ball.isManualOverAdvance || extra == ExtraType.MANUAL_OVER ->
             Triple(scoreColors.turfContainer, scoreColors.turfAccent, scoreColors.turfAccent.copy(alpha = 0.5f))
         ball.isWicket ->
-            Triple(scoreColors.wicketAccent, Color.White, scoreColors.wicketAccent)
+            Triple(scoreColors.wicketAccent, MaterialTheme.colorScheme.onError, scoreColors.wicketAccent)
         isSix ->
             Triple(scoreColors.sixAccent, scoreColors.sixOnAccent, scoreColors.sixAccent)
         isFour ->
@@ -460,6 +473,10 @@ fun InningsScorecardContent(
     innings: InningsState,
     modifier: Modifier = Modifier
 ) {
+    if (isPro()) {
+        ProInningsTables(innings, modifier)
+        return
+    }
     val scoreColors = LocalTurfScoreColors.current
 
     Column(

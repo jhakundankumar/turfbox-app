@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.example.ui.theme.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,7 +81,7 @@ fun WagonWheelPickerDialog(runs: Int, onPick: (Int) -> Unit, onSkip: () -> Unit)
         title = { Text("Where did the $runs go?") },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("↑ Bowler / straight", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(com.example.ui.theme.plainInPro("↑ Bowler / straight"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -102,7 +102,7 @@ fun WagonWheelPickerDialog(runs: Int, onPick: (Int) -> Unit, onSkip: () -> Unit)
                     }
                     drawCircle(shot, 6.dp.toPx())
                 }
-                Text("Keeper ↓", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (com.example.ui.theme.isPro()) "Keeper" else "Keeper ↓", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {},

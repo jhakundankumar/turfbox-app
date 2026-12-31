@@ -30,7 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,6 +49,7 @@ import com.example.data.model.InningsState
 import com.example.data.model.MatchSnapshot
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTurfScoreColors
+import com.example.ui.theme.isPro
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,6 +63,10 @@ fun MatchTabStrip(
     scrollable: Boolean = tabs.size > 4,
     modifier: Modifier = Modifier
 ) {
+    if (isPro()) {
+        ProTabs(tabs, selectedIndex, onSelectTab, tagPrefix, scrollable, modifier)
+        return
+    }
     val scoreColors = LocalTurfScoreColors.current
 
     Surface(

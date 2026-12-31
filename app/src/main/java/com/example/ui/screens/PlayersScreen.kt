@@ -36,7 +36,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
+import com.example.ui.theme.AlertDialog
 import com.example.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import com.example.ui.theme.Card
@@ -48,7 +48,7 @@ import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -130,7 +130,7 @@ fun PlayersScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 620.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp + com.example.ui.theme.LocalFloatingBarInset.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "header") {
@@ -514,7 +514,7 @@ private fun PlayerProfileDetailView(
                                 modifier = Modifier.clip(RoundedCornerShape(50)).clickable { pickPhoto() }
                             ) {
                                 Text(
-                                    text = if (hasPhoto) "📷 Change" else "📷 Add photo",
+                                    text = com.example.ui.theme.plainInPro(if (hasPhoto) "📷 Change" else "📷 Add photo"),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = scoreColors.onLimeAccent,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -589,7 +589,7 @@ private fun PlayerProfileDetailView(
                 }
             }
 
-            val awards = remember(stats) { playerAwards(stats) }
+            val awards = playerAwards(stats).map { com.example.ui.theme.plainInPro(it) }
             val cardColors = com.example.ui.share.scorecardImageColors()
             fun renderCard() = com.example.ui.share.PlayerCardImage.render(
                 stats, com.example.ui.photos.PhotoStore.playerFile(context, prof.name), awards, cardColors
@@ -1075,7 +1075,7 @@ private fun PlayerLeaderboardCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = listOf("🥇", "🥈", "🥉").getOrElse(i) { "${i + 1}." },
+                        text = (if (com.example.ui.theme.isPro()) emptyList() else listOf("🥇", "🥈", "🥉")).getOrElse(i) { "${i + 1}." },
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.width(30.dp)
                     )

@@ -32,7 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import com.example.ui.theme.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.ui.theme.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +69,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTurfScoreColors
+import com.example.ui.theme.isPro
 import com.example.ui.theme.ThemePickerDialog
 import com.example.ui.viewmodel.ScoringUiState
 
@@ -145,7 +146,7 @@ fun ScorecardScreen(
                     ) {
                         TurfBackButton(onClick = onBack, modifier = Modifier.testTag("scorecard_back_button"))
 
-                        Column(
+                        if (isPro()) Spacer(Modifier.weight(1f)) else Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 10.dp),
@@ -203,6 +204,23 @@ fun ScorecardScreen(
                         }
                     }
 
+                    if (isPro()) {
+                        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                            Text(
+                                text = "${snapshot.match.teamAName} vs ${snapshot.match.teamBName}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = snapshot.resultText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     // Segmented Tab Bar: Scorecard | Insights | Overs | Squads | Info
                     MatchTabStrip(
                         tabs = primaryTabs,
@@ -241,9 +259,16 @@ fun ScorecardScreen(
                                     }
                                 }
                                 item(key = "wagon_wheel") {
-                                    com.example.ui.components.WagonWheelCard(
-                                        balls = com.example.data.live.Commentary.balls(activeInnForView)
-                                    )
+                                    val balls = com.example.data.live.Commentary.balls(activeInnForView)
+                                    if (isPro()) {
+                                        if (balls.any { it.shotZone >= 0 && it.runsScored > 0 }) {
+                                            com.example.ui.components.ProExpander("Wagon wheel") {
+                                                com.example.ui.components.WagonWheelCard(balls = balls)
+                                            }
+                                        }
+                                    } else {
+                                        com.example.ui.components.WagonWheelCard(balls = balls)
+                                    }
                                 }
                                 snapshot.mvp?.let { mvp ->
                                     item(key = "mvp_banner") {
