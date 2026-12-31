@@ -637,58 +637,39 @@ class MatchRepository(
         val allBalls = matchDao.getBallsForMatch(matchId)
         val lastBall = allBalls.maxByOrNull { it.sequenceNumber }
 
-        if (lastBall == null) {
-            if (match.currentInnings == 2) {
-                saveMatch(
-                    match.copy(
-                        currentInnings = 1,
-                        status = "INNINGS_BREAK",
-                        inn2Opener1 = "",
-                        inn2Opener2 = "",
-                        inn2OpeningBowler = "",
-                        activeStriker = "",
-                        activeNonStriker = "",
-                        activeBowler = "",
-                        masterOverActiveInCurrentOver = false,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-            }
-            return
-        }
-
-        matchDao.deleteBallById(lastBall.id)
-        val remainingBalls = allBalls.filter { it.id != lastBall.id }
-        val newLastInSameInnings = remainingBalls
-            .filter { it.inningsNumber == lastBall.inningsNumber }
-            .maxByOrNull { it.sequenceNumber }
-
-        val restoredStriker = newLastInSameInnings?.afterStrikerName ?: if (lastBall.inningsNumber == 1) {
-            match.inn1Opener1
+        val remainingBalls: List<BallEntity>
+        val updatedMatch: MatchEntity
+        if (match.currentInnings == 2 && lastBall?.inningsNumber != 2) {
+            // 2nd innings openers picked but no ball bowled yet: undo only that choice, keep every ball
+            remainingBalls = allBalls
+            updatedMatch = match.copy(
+                currentInnings = 1,
+                inn2Declared = false,
+                inn2Opener1 = "",
+                inn2Opener2 = "",
+                inn2OpeningBowler = "",
+                activeStriker = "",
+                activeNonStriker = "",
+                activeBowler = "",
+                masterOverActiveInCurrentOver = false,
+                updatedAt = System.currentTimeMillis()
+            )
         } else {
-            match.inn2Opener1
+            if (lastBall == null) return
+            matchDao.deleteBallById(lastBall.id)
+            remainingBalls = allBalls.filter { it.id != lastBall.id }
+            // The ball itself records who was batting and bowling, so go back to exactly that
+            updatedMatch = match.copy(
+                currentInnings = lastBall.inningsNumber,
+                inn1Declared = if (lastBall.inningsNumber == 1) false else match.inn1Declared,
+                inn2Declared = if (lastBall.inningsNumber == 2) false else match.inn2Declared,
+                activeStriker = lastBall.strikerName,
+                activeNonStriker = lastBall.nonStrikerName,
+                activeBowler = lastBall.bowlerName,
+                masterOverActiveInCurrentOver = lastBall.isMasterOver,
+                updatedAt = System.currentTimeMillis()
+            )
         }
-        val restoredNonStriker = newLastInSameInnings?.afterNonStrikerName ?: if (lastBall.inningsNumber == 1) {
-            match.inn1Opener2
-        } else {
-            match.inn2Opener2
-        }
-        val restoredBowler = newLastInSameInnings?.afterBowlerName ?: if (lastBall.inningsNumber == 1) {
-            match.inn1OpeningBowler
-        } else {
-            match.inn2OpeningBowler
-        }
-
-        val updatedMatch = match.copy(
-            currentInnings = lastBall.inningsNumber,
-            inn1Declared = if (lastBall.inningsNumber == 1) false else match.inn1Declared,
-            inn2Declared = if (lastBall.inningsNumber == 2) false else match.inn2Declared,
-            activeStriker = restoredStriker,
-            activeNonStriker = restoredNonStriker,
-            activeBowler = restoredBowler,
-            masterOverActiveInCurrentOver = newLastInSameInnings?.isMasterOver ?: false,
-            updatedAt = System.currentTimeMillis()
-        )
         val snapshot = CricketEngine.computeMatchSnapshot(updatedMatch, remainingBalls)
         val status = when {
             snapshot.isMatchOver -> "COMPLETED"

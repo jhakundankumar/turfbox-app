@@ -505,5 +505,50 @@ class PlayerSelectionFlowTest {
             com.example.data.live.CloudLivePublisher(secondServer.broadcastId, "secret-1").viewerUrl
         )
     }
-}
 
+    private suspend fun startedMatch(repo: MatchRepository, dao: InMemoryMatchDao): Long {
+        val id = dao.insertMatch(
+            MatchEntity(
+                teamAName = "A", teamBName = "B",
+                teamAPlayersSerialized = "A1|||A2|||A3", teamBPlayersSerialized = "B1|||B2|||B3",
+                totalOvers = 1, playersPerTeam = 3, tossWinner = "A", tossDecision = "BAT"
+            )
+        )
+        repo.startFirstInnings(id, "A1", "A2", "B1")
+        return id
+    }
+
+    @Test
+    fun undoFirstBallOfAnOverKeepsTheChosenBowler() = runTest {
+        val dao = InMemoryMatchDao()
+        val repo = createRepo(dao)
+        val id = startedMatch(repo, dao)
+        repo.updateMatchTotalOvers(id, 2)
+        repeat(6) { repo.recordDelivery(id, 0) }
+        repo.selectBowler(id, "B2")
+        repo.recordDelivery(id, 1)
+        repo.undoLastBall(id)
+
+        val inn = CricketEngine.computeMatchSnapshot(dao.getMatchById(id)!!, dao.getBallsForMatch(id)).activeInnings
+        assertEquals(6, dao.balls.size)
+        assertEquals("B2", inn.currentBowler)
+        assertFalse(inn.needsNewBowler)
+        assertEquals("A2", inn.striker)
+    }
+
+    @Test
+    fun undoAfterSecondInningsOpenersKeepsFirstInningsBalls() = runTest {
+        val dao = InMemoryMatchDao()
+        val repo = createRepo(dao)
+        val id = startedMatch(repo, dao)
+        repeat(6) { repo.recordDelivery(id, 2) }
+        repo.startSecondInnings(id, "B1", "B2", "A1")
+        repo.undoLastBall(id)
+
+        val snap = CricketEngine.computeMatchSnapshot(dao.getMatchById(id)!!, dao.getBallsForMatch(id))
+        assertEquals(6, dao.balls.size)
+        assertEquals(12, snap.innings1.totalRuns)
+        assertTrue(snap.isInningsBreak)
+        assertEquals("INNINGS_BREAK", dao.getMatchById(id)!!.status)
+    }
+}
