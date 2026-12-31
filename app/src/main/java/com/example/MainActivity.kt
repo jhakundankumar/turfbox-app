@@ -62,7 +62,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -75,6 +78,7 @@ import android.net.Uri
 import com.example.data.live.LiveBroadcastManager
 import com.example.data.local.AppDatabase
 import com.example.data.repository.MatchRepository
+import com.example.data.sync.PhoneSync
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveMatchesScreen
@@ -87,6 +91,7 @@ import com.example.ui.screens.ScorecardScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SpectatorScoreboardScreen
 import com.example.ui.screens.StatsDashboardScreen
+import com.example.ui.screens.SyncConflictDialog
 import com.example.ui.screens.TournamentDetailScreen
 import com.example.ui.screens.TournamentsScreen
 import com.example.ui.screens.TransferMatchSenderScreen
@@ -198,6 +203,12 @@ fun TurfBoxApp(
     LaunchedEffect(broadcastManager) {
         broadcastManager.restoreIfNeeded()
     }
+    val phoneSync = remember(context) { PhoneSync.get(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(phoneSync, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { phoneSync.runWhileVisible() }
+    }
+    SyncConflictDialog()
     val broadcastState by broadcastManager.state.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()

@@ -18,6 +18,9 @@ interface MatchDao {
     @Query("SELECT * FROM matches WHERE isDeleted = 1 ORDER BY deletedAt DESC")
     fun observeDeletedMatches(): Flow<List<MatchEntity>>
 
+    @Query("SELECT * FROM matches WHERE isDeleted = 1")
+    suspend fun getDeletedMatchesOnce(): List<MatchEntity>
+
     @Query("SELECT * FROM matches WHERE tournamentId = :tournamentId AND isDeleted = 0 ORDER BY id ASC")
     fun observeMatchesByTournament(tournamentId: Long): Flow<List<MatchEntity>>
 

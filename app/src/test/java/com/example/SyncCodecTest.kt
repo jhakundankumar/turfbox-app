@@ -1,0 +1,45 @@
+package com.example
+
+import com.example.data.local.BallEntity
+import com.example.data.local.MatchEntity
+import com.example.data.sync.SyncCodec
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class SyncCodecTest {
+
+    private val match = MatchEntity(
+        id = 9L, teamAName = "Lions ", teamBName = "TIGERS", teamAPlayersSerialized = "A1|||A2", teamBPlayersSerialized = "B1|||B2",
+        totalOvers = 4, playersPerTeam = 2, tossWinner = "B", tossDecision = "BOWL", masterOverWicketPenalty = -5, createdAt = 1700000000123L
+    )
+    private val balls = listOf(
+        BallEntity(
+            id = 5L, matchId = 9L, inningsNumber = 1, sequenceNumber = 1, overNumber = 0, ballInOver = 1, strikerName = "A1", nonStrikerName = "A2",
+            bowlerName = "B1", runsScored = 4, extraRuns = 0, extraType = "NONE", isLegalDelivery = true, isWicket = false, wicketType = "NONE",
+            afterStrikerName = "A1", afterNonStrikerName = "A2", afterBowlerName = "B1", timestamp = 1700000000456L, shotZone = 3
+        )
+    )
+
+    @Test
+    fun aMatchSurvivesTheTripBetweenPhones() {
+        val sent = JSONObject(SyncCodec.match(match, balls).toString())
+        assertEquals(match.copy(id = 0L), SyncCodec.match(sent))
+        assertEquals(balls.map { it.copy(id = 0L, matchId = 2L) }, SyncCodec.balls(sent, 2L))
+        // Same key as the web app makes
+        assertEquals("m:1700000000123:lions:tigers", SyncCodec.matchKey(match))
+    }
+
+    @Test
+    fun hashIgnoresOnlyTheTimeOfTheLastChange() {
+        val a = SyncCodec.match(match, balls)
+        assertEquals(SyncCodec.hash(a), SyncCodec.hash(SyncCodec.clean("m:x", JSONObject(a.toString()).put("updatedAt", 5L).put("unknown", 1))))
+        assertNotEquals(SyncCodec.hash(a), SyncCodec.hash(SyncCodec.match(match, emptyList())))
+    }
+}

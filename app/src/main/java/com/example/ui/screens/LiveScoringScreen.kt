@@ -81,6 +81,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -225,6 +226,19 @@ fun LiveScoringScreen(
             val snapshot = uiState.snapshot
             val active = snapshot.activeInnings
             val isThisMatchLive = broadcastState.isLive && broadcastState.matchId == snapshot.match.id
+
+            val phoneSync = remember(context) { com.example.data.sync.PhoneSync.get(context) }
+            val syncUi by phoneSync.ui.collectAsState()
+            if (syncUi.isScoredElsewhere(snapshot.match)) {
+                ScoredElsewhereScreen(
+                    snapshot = snapshot,
+                    sync = phoneSync,
+                    offline = syncUi.error.isNotEmpty(),
+                    onOpenScorecard = { onOpenFullScorecard(snapshot.match.id) },
+                    onBack = onBack
+                )
+                return
+            }
 
             // One hook for every new ball (from any keypad or dialog): big-moment buzz, tone, voice.
             // Undo lowers the latest id, so it never announces.

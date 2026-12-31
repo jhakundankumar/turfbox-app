@@ -364,6 +364,10 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
 
+                        ConnectPhonesRow()
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -529,7 +533,7 @@ fun SettingsScreen(
             title = { Text("Restore from cloud") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the 12-character backup code. This REPLACES all matches, players, teams and tournaments on this phone.")
+                    Text("Enter the 12-character backup code. This REPLACES all matches, players, teams and tournaments on this phone. If it is connected to another phone, it is disconnected first, so the other phone keeps its data.")
                     androidx.compose.material3.OutlinedTextField(
                         value = codeInput,
                         onValueChange = { codeInput = it.take(20) },
@@ -559,7 +563,7 @@ fun SettingsScreen(
             onDismissRequest = { showClearConfirm = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Clear all TurfBox data?") },
-            text = { Text("This deletes all matches, players, teams, and tournaments stored on this phone. Export a backup first if needed.") },
+            text = { Text("This deletes all matches, players, teams, and tournaments stored on this phone. Export a backup first if needed. Connected phones keep their data, and this phone is disconnected.") },
             confirmButton = {
                 Button(
                     onClick = {

@@ -33,6 +33,7 @@ class PlayerSelectionFlowTest {
         override fun observeAllMatches(): Flow<List<MatchEntity>> = flowOf(matches.values.filter { !it.isDeleted })
         override suspend fun getAllMatchesOnce(): List<MatchEntity> = matches.values.filter { !it.isDeleted }
         override fun observeDeletedMatches(): Flow<List<MatchEntity>> = flowOf(matches.values.filter { it.isDeleted })
+        override suspend fun getDeletedMatchesOnce(): List<MatchEntity> = matches.values.filter { it.isDeleted }
         override fun observeMatchesByTournament(tournamentId: Long): Flow<List<MatchEntity>> =
             flowOf(matches.values.filter { it.tournamentId == tournamentId && !it.isDeleted })
         override fun observeMatch(matchId: Long): Flow<MatchEntity?> = flowOf(matches[matchId])

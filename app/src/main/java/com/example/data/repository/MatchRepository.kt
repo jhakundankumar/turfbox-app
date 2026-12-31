@@ -18,6 +18,7 @@ import com.example.data.model.PlayerCareerStats
 import com.example.data.model.TournamentSnapshot
 import com.example.data.model.TurfRecords
 import com.example.data.model.WicketType
+import com.example.data.sync.PhoneSync
 import com.example.data.transfer.TransferredMatchBundle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -1229,6 +1230,7 @@ class MatchRepository(
     }
 
     suspend fun clearAllData() {
+        PhoneSync.disconnectCurrent()
         matchDao.deleteAllBalls()
         matchDao.deleteAllMatches()
         tournamentDao.deleteAllTournaments()
