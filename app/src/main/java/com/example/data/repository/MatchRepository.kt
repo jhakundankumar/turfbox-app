@@ -356,7 +356,7 @@ class MatchRepository(
         val cleanCount = masterOversPerInnings.coerceIn(0, 2)
         val cleanMult = 2
         val cleanPenalty = -kotlin.math.abs(wicketPenalty).coerceIn(0, 50)
-        matchDao.updateMatch(
+        saveMatch(
             match.copy(
                 enableMasterOver = cleanCount > 0,
                 masterOversPerInnings = cleanCount,
@@ -383,7 +383,7 @@ class MatchRepository(
             if (alreadyConsumedOtherOvers >= allowed) return
         }
 
-        matchDao.updateMatch(
+        saveMatch(
             match.copy(
                 masterOverActiveInCurrentOver = turningOn,
                 updatedAt = System.currentTimeMillis()
@@ -639,7 +639,7 @@ class MatchRepository(
 
         if (lastBall == null) {
             if (match.currentInnings == 2) {
-                matchDao.updateMatch(
+                saveMatch(
                     match.copy(
                         currentInnings = 1,
                         status = "INNINGS_BREAK",
@@ -695,7 +695,7 @@ class MatchRepository(
             snapshot.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updatedMatch.copy(
                 status = status,
                 resultSummary = snapshot.resultText
@@ -709,7 +709,7 @@ class MatchRepository(
         val snapshot = CricketEngine.computeMatchSnapshot(match, allBalls)
         val inn = snapshot.activeInnings
         if (inn.isLastManActive || inn.nonStriker.isBlank()) return
-        matchDao.updateMatch(
+        saveMatch(
             match.copy(
                 activeStriker = inn.nonStriker,
                 activeNonStriker = inn.striker,
@@ -740,7 +740,7 @@ class MatchRepository(
                 updatedMatch = updatedMatch.copy(teamBPlayersSerialized = RosterSerializer.serialize(list))
             }
         }
-        matchDao.updateMatch(updatedMatch)
+        saveMatch(updatedMatch)
     }
 
     suspend fun changeBatter(
@@ -873,7 +873,7 @@ class MatchRepository(
             finalSnap.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updatedMatch.copy(
                 status = status,
                 resultSummary = finalSnap.resultText
@@ -884,7 +884,7 @@ class MatchRepository(
     /** Parks a freshly created match as SCHEDULED; toss and openers are picked when it is opened. */
     suspend fun markScheduled(matchId: Long) {
         val m = matchDao.getMatchById(matchId) ?: return
-        matchDao.updateMatch(
+        saveMatch(
             m.copy(
                 status = "SCHEDULED",
                 inn1Opener1 = "", inn1Opener2 = "", inn1OpeningBowler = "",
@@ -898,7 +898,7 @@ class MatchRepository(
     suspend fun setToss(matchId: Long, tossWinner: String, tossDecision: String) {
         val m = matchDao.getMatchById(matchId) ?: return
         if (m.status != "SCHEDULED" || matchDao.getBallsForMatch(matchId).isNotEmpty()) return
-        matchDao.updateMatch(m.copy(tossWinner = tossWinner, tossDecision = tossDecision, updatedAt = System.currentTimeMillis()))
+        saveMatch(m.copy(tossWinner = tossWinner, tossDecision = tossDecision, updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun startFirstInnings(
@@ -937,7 +937,7 @@ class MatchRepository(
             activeBowler = cleanBowler,
             updatedAt = System.currentTimeMillis()
         )
-        matchDao.updateMatch(updated)
+        saveMatch(updated)
     }
 
     suspend fun startSecondInnings(
@@ -977,7 +977,7 @@ class MatchRepository(
             masterOverActiveInCurrentOver = false,
             updatedAt = System.currentTimeMillis()
         )
-        matchDao.updateMatch(updated)
+        saveMatch(updated)
     }
 
     suspend fun declareCurrentInnings(matchId: Long) {
@@ -994,7 +994,7 @@ class MatchRepository(
             snapshot.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updated.copy(
                 status = status,
                 resultSummary = snapshot.resultText
@@ -1035,7 +1035,7 @@ class MatchRepository(
             finalSnap.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updated.copy(
                 status = status,
                 resultSummary = finalSnap.resultText
@@ -1079,7 +1079,7 @@ class MatchRepository(
             finalSnap.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updated.copy(
                 status = status,
                 resultSummary = finalSnap.resultText
@@ -1134,7 +1134,7 @@ class MatchRepository(
             finalSnap.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updated.copy(
                 status = status,
                 resultSummary = finalSnap.resultText
@@ -1148,7 +1148,7 @@ class MatchRepository(
         teamBCaptain: String
     ) {
         val match = matchDao.getMatchById(matchId) ?: return
-        matchDao.updateMatch(
+        saveMatch(
             match.copy(
                 teamACaptain = teamACaptain.trim(),
                 teamBCaptain = teamBCaptain.trim(),
@@ -1255,6 +1255,30 @@ class MatchRepository(
         playerProfileDao.deleteAllProfiles()
     }
 
+    /** Every match update goes through here, so a player who joins mid-match is also kept in My Teams and Players. */
+    private suspend fun saveMatch(match: MatchEntity) {
+        val before = matchDao.getMatchById(match.id)
+        matchDao.updateMatch(match)
+        if (before == null) return
+        keepNewPlayers(match.teamAName, before.teamAPlayersSerialized, match.teamAPlayersSerialized)
+        keepNewPlayers(match.teamBName, before.teamBPlayersSerialized, match.teamBPlayersSerialized)
+    }
+
+    private suspend fun keepNewPlayers(teamName: String, rosterBefore: String, rosterAfter: String) {
+        val added = RosterSerializer.added(rosterBefore, rosterAfter)
+        if (added.isEmpty()) return
+
+        val known = playerProfileDao.getAllProfilesOnce().map { it.name.trim().lowercase() }.toSet()
+        added.filter { it.lowercase() !in known }.forEach { playerProfileDao.insertProfile(PlayerProfileEntity(name = it)) }
+
+        val team = savedTeamDao.getAllTeamsOnce().firstOrNull { it.name.trim().equals(teamName.trim(), ignoreCase = true) } ?: return
+        val missing = RosterSerializer.added(team.playersSerialized, RosterSerializer.serialize(added))
+        if (missing.isNotEmpty()) {
+            val squad = RosterSerializer.deserialize(team.playersSerialized) + missing
+            savedTeamDao.updateTeam(team.copy(playersSerialized = RosterSerializer.serialize(squad)))
+        }
+    }
+
     private suspend fun syncMatchStatusAndRoster(
         matchId: Long,
         activeStriker: String,
@@ -1307,7 +1331,7 @@ class MatchRepository(
             finalSnap.isInningsBreak -> "INNINGS_BREAK"
             else -> "IN_PROGRESS"
         }
-        matchDao.updateMatch(
+        saveMatch(
             updatedMatch.copy(
                 status = status,
                 resultSummary = finalSnap.resultText

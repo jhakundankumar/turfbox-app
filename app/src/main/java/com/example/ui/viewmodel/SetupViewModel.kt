@@ -67,6 +67,12 @@ data class MatchSetupState(
         get() = if (isTeamABattingFirst) teamBPlayers else teamAPlayers
 }
 
+/** A saved squad in playing order: the captain first, because the first player captains the match. */
+fun captainFirst(team: SavedTeamEntity): List<String> =
+    RosterSerializer.deserialize(team.playersSerialized)
+        .distinctBy { it.lowercase() }
+        .sortedByDescending { it.equals(team.captainName.trim(), ignoreCase = true) }
+
 class SetupViewModel(
     private val repository: MatchRepository
 ) : ViewModel() {
@@ -269,11 +275,11 @@ class SetupViewModel(
         }
     }
 
-    fun importSavedTeam(isTeamA: Boolean, team: SavedTeamEntity) {
+    /** Loads a saved team with the [playing] players only. A short squad stays short, with no dummy names. */
+    fun importSavedTeam(isTeamA: Boolean, team: SavedTeamEntity, playing: List<String>) {
         _state.update { cur ->
-            val rawPlayers = RosterSerializer.deserialize(team.playersSerialized)
             val prefix = if (isTeamA) "Striker" else "Royal"
-            val sized = resizeRoster(rawPlayers, cur.playersPerTeam, prefix)
+            val sized = if (playing.size >= 2) playing.take(cur.playersPerTeam) else resizeRoster(playing, cur.playersPerTeam, prefix)
             val next = if (isTeamA) {
                 cur.copy(teamAName = team.name, teamAPlayers = sized)
             } else {
@@ -284,6 +290,12 @@ class SetupViewModel(
     }
 
     fun assignProfileToTeam(isTeamA: Boolean, profile: PlayerProfileEntity) {
+        val slots = _state.value.let { if (isTeamA) it.teamAPlayers else it.teamBPlayers }
+        if (slots.none { it.startsWith(if (isTeamA) "Striker " else "Royal ") }) {
+            // No empty slot: add to the squad instead of replacing a real player
+            if (slots.none { it.equals(profile.name, ignoreCase = true) }) addPlayerToTeam(isTeamA, profile.name)
+            return
+        }
         _state.update { cur ->
             val currentList = (if (isTeamA) cur.teamAPlayers else cur.teamBPlayers).toMutableList()
             if (currentList.any { it.equals(profile.name, ignoreCase = true) }) return@update cur

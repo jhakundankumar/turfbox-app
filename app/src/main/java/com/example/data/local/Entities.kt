@@ -135,4 +135,10 @@ object RosterSerializer {
 
     fun deserialize(raw: String): List<String> =
         if (raw.isBlank()) emptyList() else raw.split(DELIMITER).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Names in [after] that [before] doesn't have, ignoring case. */
+    fun added(before: String, after: String): List<String> {
+        val had = deserialize(before).map { it.lowercase() }.toSet()
+        return deserialize(after).filter { it.lowercase() !in had }.distinctBy { it.lowercase() }
+    }
 }

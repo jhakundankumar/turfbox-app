@@ -88,6 +88,7 @@ import com.example.ui.theme.LocalAppThemeMode
 import com.example.ui.theme.LocalTurfScoreColors
 import com.example.ui.viewmodel.MatchSetupState
 import com.example.ui.viewmodel.SetupViewModel
+import com.example.ui.viewmodel.captainFirst
 
 @Composable
 fun MatchSetupScreen(
@@ -698,6 +699,7 @@ private fun SetupSquadsAndTossStep(
     val scoreColors = LocalTurfScoreColors.current
     var editingTeamA by remember { mutableStateOf(true) }
     var renameTeamTarget by remember { mutableStateOf<Boolean?>(null) } // true=A, false=B
+    var pickTeamTarget by remember { mutableStateOf<Boolean?>(null) } // true=A, false=B
     var editPlayerSlot by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var showAddPlayerDialog by remember { mutableStateOf(false) }
     var showAutoPick by remember { mutableStateOf(false) }
@@ -724,7 +726,7 @@ private fun SetupSquadsAndTossStep(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // VS Header Card (Tap side to edit squad, tap edit icon to rename/load saved team)
+            // VS Header Card (Tap side to edit squad, tap edit icon to rename, Select team to load a saved one)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
@@ -738,14 +740,23 @@ private fun SetupSquadsAndTossStep(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TeamSelectorPill(
-                        name = state.teamAName,
-                        accent = scoreColors.limeAccent,
-                        selected = editingTeamA,
-                        onSelect = { editingTeamA = true },
-                        onEdit = { renameTeamTarget = true },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(Modifier.weight(1f)) {
+                        TeamSelectorPill(
+                            name = state.teamAName,
+                            accent = scoreColors.limeAccent,
+                            selected = editingTeamA,
+                            onSelect = { editingTeamA = true },
+                            onEdit = { renameTeamTarget = true }
+                        )
+                        OutlinedButton(
+                            onClick = { pickTeamTarget = true },
+                            modifier = Modifier.fillMaxWidth().testTag("setup_select_team_a"),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text("Select team", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                     Text(
                         text = "VS",
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -754,14 +765,23 @@ private fun SetupSquadsAndTossStep(
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TeamSelectorPill(
-                        name = state.teamBName,
-                        accent = scoreColors.skyAccent,
-                        selected = !editingTeamA,
-                        onSelect = { editingTeamA = false },
-                        onEdit = { renameTeamTarget = false },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(Modifier.weight(1f)) {
+                        TeamSelectorPill(
+                            name = state.teamBName,
+                            accent = scoreColors.skyAccent,
+                            selected = !editingTeamA,
+                            onSelect = { editingTeamA = false },
+                            onEdit = { renameTeamTarget = false }
+                        )
+                        OutlinedButton(
+                            onClick = { pickTeamTarget = false },
+                            modifier = Modifier.fillMaxWidth().testTag("setup_select_team_b"),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text("Select team", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
             }
 
@@ -1038,7 +1058,21 @@ private fun SetupSquadsAndTossStep(
         }
     }
 
-    // Rename Team / Load Saved Team Dialog
+    pickTeamTarget?.let { isA ->
+        SelectTeamDialog(
+            teams = savedTeams,
+            otherTeamName = if (isA) state.teamBName else state.teamAName,
+            maxPlayers = state.playersPerTeam,
+            onPick = { team, playing ->
+                viewModel.importSavedTeam(isA, team, playing)
+                editingTeamA = isA
+                pickTeamTarget = null
+            },
+            onDismiss = { pickTeamTarget = null }
+        )
+    }
+
+    // Rename Team Dialog
     renameTeamTarget?.let { isA ->
         var teamNameText by remember(isA) { mutableStateOf(if (isA) state.teamAName else state.teamBName) }
         AlertDialog(
@@ -1054,21 +1088,6 @@ private fun SetupSquadsAndTossStep(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (savedTeams.isNotEmpty()) {
-                        Text("Or load a saved team:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            savedTeams.forEach { saved ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = {
-                                        viewModel.importSavedTeam(isA, saved)
-                                        renameTeamTarget = null
-                                    },
-                                    label = { Text(saved.name) }
-                                )
-                            }
-                        }
-                    }
                 }
             },
             confirmButton = {
@@ -1229,6 +1248,104 @@ private fun TeamSelectorPill(
     }
 }
 
+
+/** Pick a saved team; if its squad is bigger than the match allows, tick who is playing today. */
+@Composable
+private fun SelectTeamDialog(
+    teams: List<SavedTeamEntity>,
+    otherTeamName: String,
+    maxPlayers: Int,
+    onPick: (SavedTeamEntity, List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var bigTeam by remember { mutableStateOf<SavedTeamEntity?>(null) }
+    val playing = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val team = bigTeam
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(if (team == null) "Select team" else "Who's playing for ${team.name}?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (team != null) {
+                    Text("Pick up to $maxPlayers players. ${playing.size} picked.", style = MaterialTheme.typography.bodySmall, color = muted)
+                } else if (teams.isEmpty()) {
+                    Text("No saved teams yet. Open Players, tap Teams and create one.", color = muted)
+                }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    if (team == null) {
+                        items(teams) { saved ->
+                            val squad = captainFirst(saved)
+                            val taken = saved.name.trim().equals(otherTeamName.trim(), ignoreCase = true)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !taken) {
+                                        if (squad.size > maxPlayers) {
+                                            playing.clear()
+                                            playing.addAll(squad.take(maxPlayers))
+                                            bigTeam = saved
+                                        } else onPick(saved, squad)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    saved.name,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (taken) muted else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    if (taken) "Already the other team" else if (squad.size == 1) "1 player" else "${squad.size} players",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = muted
+                                )
+                            }
+                        }
+                    } else {
+                        items(captainFirst(team)) { name ->
+                            val checked = name in playing
+                            val canTap = checked || playing.size < maxPlayers
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = canTap) { if (checked) playing.remove(name) else playing.add(name) }
+                                    .heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null, enabled = canTap)
+                                Text(
+                                    name,
+                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                    color = if (canTap) MaterialTheme.colorScheme.onSurface else muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (team != null) {
+                Button(
+                    enabled = playing.size >= 2,
+                    onClick = { onPick(team, captainFirst(team).filter { it in playing }) },
+                    modifier = Modifier.testTag("setup_use_team")
+                ) { Text("Use ${playing.size} players", fontWeight = FontWeight.Bold) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (team != null) bigTeam = null else onDismiss() }) { Text(if (team != null) "Back" else "Cancel") }
+        }
+    )
+}
 
 /** Tick who's playing today; the app splits them into two teams of equal strength from career stats. */
 @Composable
