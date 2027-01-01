@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.example.data.model.MatchSnapshot
 import com.example.data.repository.MatchRepository
+import com.example.data.sync.PageWork
 import com.example.data.sync.PhoneSync
 import com.example.data.sync.SyncCodec
 import kotlinx.coroutines.CoroutineScope
@@ -18,10 +20,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Remembers which match is on Wi-Fi, so it comes back when Android restarts the app. */
 private object LiveStore {
@@ -79,6 +86,10 @@ class LiveBroadcastManager(
     private val phoneSync = PhoneSync.get(appContext)
     private val senders = HashMap<String, CloudSender>() // match key -> sender; used only by followLinks()
     private val nudge = MutableStateFlow(0L) // the network came back: send now
+    private val line = Mutex() // matches where nothing is happening go out one by one
+    private val snapshots = repository.observeAllMatchSnapshots()
+        .map { all -> all.associateBy { SyncCodec.matchKey(it.match) } }
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
     private var followJob: Job? = null
     private var toggleJob: Job? = null
     private var lanKey: String? = null
@@ -101,6 +112,7 @@ class LiveBroadcastManager(
                 }
                 if (key != null && key in phoneSync.liveLinks.value) startLan(matchId, key) else LiveStore.setActiveMatchId(appContext, null)
             }
+            launch { phoneSync.pageWork.collectLatest { doPageWork(it) } }
             phoneSync.liveLinks.collect { followLinks(it) }
         }
     }
@@ -116,7 +128,7 @@ class LiveBroadcastManager(
             }
             val key = SyncCodec.matchKey(match)
             val on = key !in phoneSync.liveLinks.value
-            phoneSync.setLive(key, on)
+            if (!on && phoneSync.ui.value.shareAll) phoneSync.hide(key, tell = true) else phoneSync.setLive(key, on)
             if (on) startLan(matchId, key) else if (lanKey == key) stopLan()
         }
     }
@@ -128,13 +140,15 @@ class LiveBroadcastManager(
             cloud.update { it - old.matchId }
             scope.launch {
                 old.job.cancelAndJoin()
-                if (phoneSync.isLiveStopped(key)) old.publisher.publishEnded()
+                // A score that was still on its way could bring a hidden match back, so hide it again after that
+                if (phoneSync.takeEnded(key)) old.publisher.publishEnded() else if (phoneSync.isLiveStopped(key)) old.publisher.publishHidden()
             }
         }
+        val ids = if (links.keys.all { it in senders }) emptyMap() else phoneSync.matchIds()
         for ((key, link) in links) {
             if (key in senders) continue
-            val matchId = phoneSync.matchIdFor(key) ?: continue
-            val publisher = CloudLivePublisher(link.substringBefore(':'), link.substringAfter(':'), phoneSync.board)
+            val matchId = ids[key] ?: continue
+            val publisher = CloudLivePublisher(link.substringBefore(':'), link.substringAfter(':')) { phoneSync.board }
             cloud.update { it + (matchId to CloudLive(publisher.viewerUrl)) }
             senders[key] = CloudSender(matchId, publisher, scope.launch { send(key, matchId, link.substringBefore(':'), publisher) })
         }
@@ -142,16 +156,21 @@ class LiveBroadcastManager(
     }
 
     private suspend fun send(key: String, matchId: Long, broadcastId: String, publisher: CloudLivePublisher) {
-        combine(repository.observeMatchSnapshot(matchId), nudge) { snapshot, _ -> snapshot }.collectLatest { snapshot ->
-            if (snapshot == null || SyncCodec.matchKey(snapshot.match) != key) {
-                phoneSync.setLive(key, false) // the match was deleted
+        val page = phoneSync.ui.map { it.livePage }.distinctUntilChanged()
+        combine(snapshots.map { it[key] }.distinctUntilChanged(), page, nudge) { snapshot, url, _ -> snapshot to url }.collectLatest { (snapshot, url) ->
+            if (snapshot == null) {
+                if (phoneSync.matchIdFor(key) == null) phoneSync.hide(key) // deleted; a new match can be in the database just before it is here
                 return@collectLatest
             }
-            val lan = _state.value
-            val dto = LiveBroadcastCodec.fromMatchSnapshot(broadcastId, snapshot, if (lan.matchId == matchId) lan.viewerCount else 0)
             var retryDelayMs = 2_000L
             while (true) {
-                val result = publisher.publishWithResult(dto)
+                val lan = _state.value
+                val dto = LiveBroadcastCodec.fromMatchSnapshot(broadcastId, snapshot, if (lan.matchId == matchId) lan.viewerCount else 0)
+                val idle = isIdle(key, snapshot)
+                cloud.update { all -> all[matchId]?.let { all + (matchId to it.copy(active = !idle)) } ?: all }
+                val stamp = if (idle) stampOf(dto) + url else ""
+                if (idle && phoneSync.isSent(key, stamp)) return@collectLatest // viewers have it already
+                val result = if (idle) line.withLock { publisher.publishWithResult(dto) } else publisher.publishWithResult(dto)
                 if (result.success) {
                     if (result.reports.isNotEmpty()) {
                         cloud.update { all ->
@@ -159,16 +178,42 @@ class LiveBroadcastManager(
                             all + (matchId to now.copy(reports = (now.reports + result.reports).distinct()))
                         }
                     }
-                    if (snapshot.isMatchOver) return@collectLatest // the final score is out; an undo sends again
+                    if (idle) { // the final score is out; an undo sends again
+                        phoneSync.markSent(key, stamp)
+                        return@collectLatest
+                    }
                     // Gentle keepalive: refreshes server state, pulls viewer reports, and keeps LAN IPs fresh.
                     delay(15_000L)
                     refreshHostAddresses()
                 } else {
                     // Network blip: retry quickly with progressive backoff up to 10s.
                     delay(retryDelayMs)
-                    retryDelayMs = (retryDelayMs + 2_000L).coerceAtMost(10_000L)
+                    retryDelayMs = (retryDelayMs * 2).coerceAtMost(if (idle) 60_000L else 10_000L)
                 }
             }
+        }
+    }
+
+    /** Nothing is happening in this match: send it only when it changed, without the signal every 15 seconds. */
+    private fun isIdle(key: String, snapshot: MatchSnapshot): Boolean =
+        snapshot.isMatchOver || snapshot.match.status == "SCHEDULED" ||
+            (key != lanKey && System.currentTimeMillis() - snapshot.match.updatedAt > 30 * 60_000L)
+
+    /** Equal when viewers would see the same. */
+    private fun stampOf(dto: LiveSpectatorSnapshot): String =
+        SyncCodec.hash(LiveBroadcastCodec.encodeSnapshotJsonObject(dto.copy(updatedAtMs = 0L, viewerCount = 0)))
+
+    /** Hides matches from viewers, and lists matches another phone scores. Tries again until it worked. */
+    private suspend fun doPageWork(work: PageWork) {
+        while (work.hide.isNotEmpty() || work.list.isNotEmpty()) {
+            for ((id, key) in work.hide) {
+                if (line.withLock { CloudLivePublisher(id, key).publishHidden() }) phoneSync.markHidden(id)
+            }
+            for ((match, link) in work.list) {
+                val publisher = CloudLivePublisher(link.substringBefore(':'), link.substringAfter(':')) { phoneSync.board }
+                if (line.withLock { publisher.publishListed() }) phoneSync.markListed(match)
+            }
+            delay(30_000L) // finished work changes the list, which starts this again without the wait
         }
     }
 

@@ -1271,6 +1271,7 @@ fun LiveScoringScreen(
                     LiveBroadcastQrDialog(
                         matchTitle = "${snapshot.match.teamAName} vs ${snapshot.match.teamBName}",
                         broadcastState = broadcastState,
+                        stopLabel = if (syncUi.shareAll) "Hide this match" else "Stop Live",
                         onStopLive = {
                             triggerHaptic()
                             showLiveQrDialog = false
@@ -2320,6 +2321,7 @@ private fun HostLiveBroadcastStrip(
 private fun LiveBroadcastQrDialog(
     matchTitle: String,
     broadcastState: HostBroadcastState,
+    stopLabel: String,
     onStopLive: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2519,7 +2521,7 @@ private fun LiveBroadcastQrDialog(
                 onClick = onStopLive,
                 colors = ButtonDefaults.textButtonColors(contentColor = scoreColors.coralAccent)
             ) {
-                Text("Stop Live")
+                Text(stopLabel)
             }
         }
     )

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsCricket
 import com.example.ui.theme.Button
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import com.example.ui.theme.Card
 import androidx.compose.material3.CardDefaults
@@ -94,6 +95,7 @@ fun HistoryScreen(
     var searchQuery by remember { mutableStateOf("") }
     var filterIdx by remember { mutableIntStateOf(0) } // 0=All, 1=Live, 2=Completed, 3=League
     var showRecycleBin by remember { mutableStateOf(false) }
+    var showWatch by remember { mutableStateOf(false) }
     var pendingDeleteMatch by remember { mutableStateOf<MatchSnapshot?>(null) }
     var pendingRematch by remember { mutableStateOf<MatchSnapshot?>(null) }
 
@@ -126,6 +128,8 @@ fun HistoryScreen(
     val tonightMatches = remember(filtered, now) { filtered.filter { now - it.match.updatedAt < dayMs } }
     val thisWeekMatches = remember(filtered, now) { filtered.filter { now - it.match.updatedAt in dayMs until (7 * dayMs) } }
     val earlierMatches = remember(filtered, now) { filtered.filter { now - it.match.updatedAt >= (7 * dayMs) } }
+
+    if (showWatch) LetOthersWatchDialog(onDismiss = { showWatch = false })
 
     Box(
         modifier = modifier
@@ -214,6 +218,12 @@ fun HistoryScreen(
                             }
                         }
                     }
+                }
+            }
+
+            item(key = "watch") {
+                OutlinedButton(onClick = { showWatch = true }, modifier = Modifier.fillMaxWidth().testTag("history_watch_button")) {
+                    Text("Let others watch", fontWeight = FontWeight.Bold)
                 }
             }
 

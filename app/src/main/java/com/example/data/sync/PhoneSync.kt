@@ -321,6 +321,12 @@ data class ConnectedPhone(val id: String, val name: String, val seen: Long, val 
 
 data class JoinResult(val problem: String?, val matchId: Long? = null)
 
+/** What the page with all matches still needs: channels to [hide] (id to key), and matches to [list] that another phone scores (match key to "ID:key"). */
+data class PageWork(val hide: Map<String, String> = emptyMap(), val list: Map<String, String> = emptyMap())
+
+/** A match in the list where the user picks what others can watch. */
+data class WatchMatch(val key: String, val title: String, val time: Long, val status: String, val shown: Boolean)
+
 data class PhoneSyncUi(
     val code: String? = null,
     /** "", "offline", "server", or "gone" when the code no longer exists */
@@ -329,8 +335,10 @@ data class PhoneSyncUi(
     /** This person's name, shown to the other scorers */
     val name: String = "",
     val phones: List<ConnectedPhone> = emptyList(),
-    /** The page with all live matches of this phone and its connected phones */
+    /** The page with all shared matches of this phone and its connected phones */
     val livePage: String = "",
+    /** Every match is shared without tapping Make Live */
+    val shareAll: Boolean = false,
     /** Matches another phone is scoring, with the scorer's name ("" when not known) */
     val scoredElsewhere: Map<String, String> = emptyMap(),
     /** Matches that cannot be reached now, so the score may be old */
@@ -362,10 +370,13 @@ class PhoneSync private constructor(context: Context) {
     private class HttpError(val status: Int) : IOException("HTTP $status")
 
     private class Marks(val me: String, val pass: String, var board: String) {
-        // [pass] proves this phone to the server; [board] is the secret of the page with all live matches
+        // [pass] proves this phone to the server; [board] is the secret of the page with all shared matches
         var name = ""
         val own = HashMap<String, String>() // match key -> scorer as "phone id~name"
         val live = HashMap<String, String>() // match key -> live channel as "ID:key:1", or ":0" when stopped
+        var all = false // share every match without tapping Make Live
+        val done = HashMap<String, String>() // match key -> what viewers already have of it
+        val hide = HashMap<String, String>() // live channel id -> key, until the server has hidden it
         val tag: String get() = "$me~$name".take(40)
     }
 
@@ -415,6 +426,10 @@ class PhoneSync private constructor(context: Context) {
     /** Live channels ("ID:key") of the matches this phone must send to the internet. */
     val liveLinks: StateFlow<Map<String, String>> = _liveLinks.asStateFlow()
 
+    private val _pageWork = MutableStateFlow(PageWork())
+    val pageWork: StateFlow<PageWork> = _pageWork.asStateFlow()
+    private val ended = HashSet<String>() // live was stopped, and viewers keep the last score
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -424,6 +439,7 @@ class PhoneSync private constructor(context: Context) {
         PhotoStore.onChange = { wake.trySend(Unit) }
         _ui.value = uiOf(null, null)
         _liveLinks.value = linksToSend()
+        _pageWork.value = workToDo()
     }
 
     // ---- Called by the screens ----
@@ -535,9 +551,14 @@ class PhoneSync private constructor(context: Context) {
     }
 
     /** Before this phone's data is cleared or replaced. */
-    private suspend fun leaveAll() {
+    private suspend fun leaveAll(keepSharing: Boolean) {
         lock.withLock {
             marks.live.keys.removeAll { isLocked(it) }
+            // With no other phone, nobody could hide them later
+            marks.live.filterValues { it.endsWith(":1") }.keys.toList().forEach { if (main == null) hideNow(it) else ended.add(it) }
+            marks.live.clear()
+            marks.done.clear()
+            if (!keepSharing) marks.all = false
             groups().forEach { g ->
                 g.closed = true
                 if (g === main) leave(g.code)
@@ -663,19 +684,121 @@ class PhoneSync private constructor(context: Context) {
     /** [channel]: the "ID:key" to use when the match has none yet. */
     suspend fun setLive(key: String, on: Boolean, channel: String? = null) {
         lock.withLock {
-            val now = marks.live[key]?.substringBeforeLast(':') ?: channel ?: "${randomText(8).uppercase()}:${randomText(32)}"
+            val now = marks.live[key]?.substringBeforeLast(':') ?: channel ?: newChannel()
             marks.live[key] = "$now:${if (on) 1 else 0}"
+            marks.done.remove(key)
+            if (on) {
+                marks.hide.remove(now.substringBefore(':'))
+                ended.remove(key)
+            } else {
+                ended.add(key)
+            }
             save()
         }
         publish()
         wake.trySend(Unit)
     }
 
+    private fun newChannel() = "${randomText(8).uppercase()}:${randomText(32)}"
+
     /** True when the live was stopped, not just moved to another phone. */
     suspend fun isLiveStopped(key: String) = lock.withLock { marks.live[key]?.endsWith(":0") == true }
 
-    suspend fun matchIdFor(key: String): Long? =
-        db.matchDao().getAllMatchesOnce().firstOrNull { SyncCodec.matchKey(it) == key }?.id
+    /** True once after the live was stopped in a way that keeps the last score for viewers. */
+    suspend fun takeEnded(key: String) = lock.withLock { ended.remove(key) }
+
+    suspend fun matchIds(): Map<String, Long> = db.matchDao().getAllMatchesOnce().associate { SyncCodec.matchKey(it) to it.id }
+    suspend fun matchIdFor(key: String): Long? = matchIds()[key]
+
+    // ---- The page where others watch all matches (same rules as in the web app) ----
+
+    /** [hideAll]: when turning it off, also hide what is on the page now. */
+    suspend fun setShareAll(on: Boolean, hideAll: Boolean = false) {
+        lock.withLock {
+            marks.all = on
+            if (hideAll) marks.live.filterValues { it.endsWith(":1") }.keys.toList().forEach { hideNow(it) }
+            save()
+        }
+        autoShare()
+        publish()
+        wake.trySend(Unit)
+    }
+
+    /** Viewers can't open this match any more. */
+    suspend fun hide(key: String, tell: Boolean = false) {
+        lock.withLock {
+            hideNow(key)
+            save()
+        }
+        publish()
+        wake.trySend(Unit)
+        if (tell) _messages.tryEmit("Hidden. Viewers can not open it any more.")
+    }
+
+    private fun hideNow(key: String) {
+        val link = marks.live[key]?.substringBeforeLast(':') ?: return
+        marks.live[key] = "$link:0"
+        marks.done.remove(key)
+        ended.remove(key)
+        marks.hide[link.substringBefore(':')] = link.substringAfter(':')
+    }
+
+    suspend fun watchList(): List<WatchMatch> {
+        val matches = db.matchDao().getAllMatchesOnce().sortedByDescending { it.createdAt }
+        return lock.withLock {
+            matches.map {
+                val key = SyncCodec.matchKey(it)
+                WatchMatch(key, "${it.teamAName} vs ${it.teamBName}", it.createdAt, it.status, marks.live[key]?.endsWith(":1") == true)
+            }.distinctBy { it.key }
+        }
+    }
+
+    /** A match that never had a link gets one. One that was hidden or stopped keeps its ":0". */
+    private suspend fun autoShare() {
+        if (!lock.withLock { marks.all }) return
+        val keys = db.matchDao().getAllMatchesOnce().map { SyncCodec.matchKey(it) }
+        val added = lock.withLock {
+            val synced = main.let { it != null && it.error.isEmpty() && it.syncedAt > 0L }
+            val new = keys.filter { key ->
+                key !in marks.live && SyncCodec.fits(key) &&
+                    groupsOf(key).none { it.only != null && !it.host } && // somebody else's match
+                    (synced || !isLocked(key)) // the other phone may have made its link already
+            }
+            new.forEach { marks.live[it] = newChannel() + ":1" }
+            if (new.isNotEmpty()) save()
+            new.isNotEmpty()
+        }
+        if (!added) return
+        publish()
+        wake.trySend(Unit)
+    }
+
+    suspend fun isSent(key: String, stamp: String) = lock.withLock { marks.done[key] == stamp }
+
+    suspend fun markSent(key: String, stamp: String) = lock.withLock {
+        if (marks.live[key]?.endsWith(":1") == true) { // not hidden meanwhile
+            marks.done[key] = stamp
+            save()
+        }
+    }
+
+    suspend fun markHidden(id: String) = lock.withLock {
+        marks.hide.remove(id)
+        save()
+        _pageWork.value = workToDo()
+    }
+
+    suspend fun markListed(key: String) = lock.withLock {
+        marks.done[key] = "listed ${livePage()}"
+        save()
+        _pageWork.value = workToDo()
+    }
+
+    private fun workToDo(): PageWork {
+        val listed = "listed ${livePage()}"
+        val others = marks.live.filter { (key, link) -> link.endsWith(":1") && isLocked(key) && marks.done[key] != listed }
+        return PageWork(marks.hide.toMap(), others.mapValues { it.value.substringBeforeLast(':') })
+    }
 
     private fun setLink(key: String, link: String) {
         if (link.isEmpty()) marks.live.remove(key) else marks.live[key] = link
@@ -719,6 +842,7 @@ class PhoneSync private constructor(context: Context) {
             }
             while (true) {
                 syncAll()
+                autoShare()
                 val asking = ui.value.wish?.refused == false
                 withTimeoutOrNull(if (asking) 2_000L else if (matchOpen) 4_000L else 6_000L) { wake.receive() }
             }
@@ -945,8 +1069,14 @@ class PhoneSync private constructor(context: Context) {
         g.conflicts.remove(key)
         if (data != null && key.startsWith("m:")) {
             // A take-over or Make Live tapped here since the last sync stays; everything else comes from the other phone
+            val scoring = !isLocked(key)
             if (entry == null || marks.own.getOrPut(key) { marks.tag } == entry.owner) marks.own[key] = owner
-            if (entry == null || marks.live[key].orEmpty() == entry.live) setLink(key, live)
+            if (entry == null || marks.live[key].orEmpty() == entry.live) {
+                val wasOn = marks.live[key]?.endsWith(":1") == true
+                setLink(key, live)
+                // Another phone hid it while this one was sending the score
+                if (wasOn && scoring && live.endsWith(":0") && !isLocked(key)) hideNow(key)
+            }
         }
         when {
             mine == null -> if (data == null) {
@@ -1092,6 +1222,7 @@ class PhoneSync private constructor(context: Context) {
         val conflict = groups().firstOrNull { it.conflicts.isNotEmpty() }?.let { describe(it, it.conflicts.keys.first()) }
         _ui.value = uiOf(conflict, firstRequest())
         _liveLinks.value = linksToSend()
+        _pageWork.value = workToDo()
     }
 
     private suspend fun firstRequest(): ScoreRequest? {
@@ -1111,6 +1242,7 @@ class PhoneSync private constructor(context: Context) {
         name = marks.name,
         phones = main?.phones.orEmpty(),
         livePage = livePage(),
+        shareAll = marks.all,
         scoredElsewhere = marks.own.filterKeys { isLocked(it) }.mapValues { it.value.substringAfter('~', "") },
         offline = marks.own.keys.filter { key -> groupsOf(key).let { g -> g.isNotEmpty() && g.all { it.error.isNotEmpty() } } }.toSet(),
         shared = shares.mapNotNull { g -> g.only?.let { it to SharedMatch(g.code, g.host) } }.toMap(),
@@ -1131,7 +1263,7 @@ class PhoneSync private constructor(context: Context) {
 
     // ---- Saved state and network ----
 
-    /** Secret that puts a live match on this phone's page with all live matches. */
+    /** Secret that puts a match on this phone's page with all shared matches. */
     val board: String get() = marks.board
 
     /** The page id is made from the secret, so people who only watch cannot add matches to the page. */
@@ -1152,6 +1284,7 @@ class PhoneSync private constructor(context: Context) {
                 "marks",
                 JSONObject().put("me", marks.me).put("name", marks.name).put("pass", marks.pass).put("board", marks.board)
                     .put("own", JSONObject(marks.own.toMap())).put("live", JSONObject(marks.live.toMap()))
+                    .put("all", marks.all).put("done", JSONObject(marks.done.toMap())).put("hide", JSONObject(marks.hide.toMap()))
             )
             .put("shares", JSONArray().also { list -> shares.forEach { list.put(toJson(it)) } })
         main?.let { state.put("main", toJson(it)) }
@@ -1192,6 +1325,9 @@ class PhoneSync private constructor(context: Context) {
             saved.name = m.optString("name")
             m.getJSONObject("own").let { own -> own.keys().forEach { saved.own[it] = own.getString(it) } }
             m.getJSONObject("live").let { live -> live.keys().forEach { saved.live[it] = live.getString(it) } }
+            saved.all = m.optBoolean("all")
+            m.optJSONObject("done")?.let { done -> done.keys().forEach { saved.done[it] = done.getString(it) } }
+            m.optJSONObject("hide")?.let { hide -> hide.keys().forEach { saved.hide[it] = hide.getString(it) } }
             val list = o.getJSONArray("shares")
             val groups = (0 until list.length()).map { toGroup(list.getJSONObject(it)) }
             main = o.optJSONObject("main")?.let { toGroup(it) }
@@ -1232,8 +1368,8 @@ class PhoneSync private constructor(context: Context) {
             instance ?: synchronized(this) { instance ?: PhoneSync(context.applicationContext).also { instance = it } }
 
         /** Before this phone's data is cleared or replaced, so the other phones keep theirs. */
-        suspend fun disconnectCurrent() {
-            instance?.leaveAll()
+        suspend fun disconnectCurrent(keepSharing: Boolean) {
+            instance?.leaveAll(keepSharing)
         }
     }
 }

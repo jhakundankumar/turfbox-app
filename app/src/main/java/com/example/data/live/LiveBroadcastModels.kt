@@ -34,7 +34,12 @@ enum class LiveDiscoveryTransport {
 }
 
 /** One match on the internet: its own viewer link, and the mistakes viewers flagged. */
-data class CloudLive(val url: String, val reports: List<String> = emptyList())
+data class CloudLive(
+    val url: String,
+    val reports: List<String> = emptyList(),
+    /** False for a shared match where nothing is happening: finished, not started, or left open long ago */
+    val active: Boolean = true
+)
 
 data class HostBroadcastState(
     val isLive: Boolean = false,
@@ -66,7 +71,7 @@ data class HostBroadcastState(
     }
 
     /** What the home screen shows: live when any match is. */
-    fun anyMatch() = copy(isLive = isLive || cloud.isNotEmpty())
+    fun anyMatch() = copy(isLive = isLive || cloud.values.any { it.active })
 
     val liveUrls: List<String>
         get() = listOfNotNull(cloudUrl) +
@@ -204,7 +209,10 @@ data class LiveSpectatorSnapshot(
     val innings1: LiveInningsDto,
     val innings2: LiveInningsDto?,
     /** Newest-first ball-by-ball lines for the web viewer. */
-    val commentary: List<String> = emptyList()
+    val commentary: List<String> = emptyList(),
+    /** The page with all matches sorts by this, and shows a [scheduled] match as coming up. */
+    val startedAt: Long = 0L,
+    val scheduled: Boolean = false
 ) {
     val activeInnings: LiveInningsDto
         get() = if (activeInningsNumber == 2 && innings2 != null) innings2 else innings1
@@ -241,7 +249,9 @@ object LiveBroadcastCodec {
             viewerCount = viewerCount,
             innings1 = toInningsDto(snapshot.innings1, snapshot.match.masterOverRunMultiplier),
             innings2 = snapshot.innings2?.let { toInningsDto(it, snapshot.match.masterOverRunMultiplier) },
-            commentary = Commentary.recent(snapshot)
+            commentary = Commentary.recent(snapshot),
+            startedAt = snapshot.match.createdAt,
+            scheduled = snapshot.match.status == "SCHEDULED"
         )
     }
 
@@ -506,6 +516,8 @@ object LiveBroadcastCodec {
         put("innings1", encodeInnings(s.innings1))
         if (s.innings2 != null) put("innings2", encodeInnings(s.innings2))
         put("commentary", org.json.JSONArray(s.commentary))
+        if (s.startedAt > 0L) put("startedAt", s.startedAt)
+        if (s.scheduled) put("scheduled", true)
     }
 
     private fun encodeInnings(inn: LiveInningsDto): JSONObject = JSONObject().apply {

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +42,7 @@ import com.example.data.sync.PhoneSync
 import com.example.data.sync.PhoneSyncUi
 import com.example.data.sync.ShortCode
 import com.example.data.sync.SyncCodec
+import com.example.data.sync.WatchMatch
 import com.example.data.transfer.MatchTransferCodec
 import com.example.ui.components.BallEventPill
 import com.example.ui.components.TurfBackButton
@@ -182,18 +186,6 @@ fun ConnectPhonesRow() {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "One link for all your live matches",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Watch my live matches ${ui.livePage}")
-                context.startActivity(Intent.createChooser(send, "Share live page"))
-            }, modifier = Modifier.testTag("sync_live_page")) { Text("Share", fontWeight = FontWeight.Bold) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
                 text = if (ui.name.isEmpty()) "Your name is not set. Other scorers see it." else "Other scorers see your name: ${ui.name}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -268,6 +260,138 @@ fun ConnectPhonesRow() {
             dismissButton = { TextButton(onClick = { askDisconnect = false }) { Text("Cancel") } }
         )
     }
+}
+
+/** Settings row: one link where people can only watch. */
+@Composable
+fun LetOthersWatchRow() {
+    val context = LocalContext.current
+    val sync = remember(context) { PhoneSync.get(context) }
+    val ui by sync.ui.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Let others watch",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (ui.shareAll) "All your matches are on your page. People with the link can only watch."
+                else "Give people one link to see your matches and scorecards. They can only watch.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = { open = true }, modifier = Modifier.testTag("settings_watch")) {
+            Text(if (ui.shareAll) "Open" else "Set up", fontWeight = FontWeight.Bold)
+        }
+    }
+    if (open) LetOthersWatchDialog(onDismiss = { open = false })
+}
+
+/** The link to the page with all matches, and what is on it. */
+@Composable
+fun LetOthersWatchDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val sync = remember(context) { PhoneSync.get(context) }
+    val ui by sync.ui.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    var askStop by remember { mutableStateOf(false) }
+    if (choosing) {
+        ChooseMatchesDialog(sync, onDismiss = { choosing = false })
+        return
+    }
+    if (askStop) {
+        AlertDialog(
+            onDismissRequest = { askStop = false },
+            title = { Text("Stop sharing new matches?") },
+            text = { Text("Matches that are on the page now stay there, or you can hide them all.") },
+            confirmButton = {
+                Button(onClick = {
+                    askStop = false
+                    scope.launch { sync.setShareAll(false) }
+                }) { Text("Keep them there", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    askStop = false
+                    scope.launch { sync.setShareAll(false, hideAll = true) }
+                }, modifier = Modifier.testTag("watch_hide_all")) { Text("Hide them all") }
+            }
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Let others watch") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("One link for your live, coming and finished matches, with scorecards. It never changes. People can only watch.")
+                Text(ui.livePage, fontWeight = FontWeight.Bold)
+                Button(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Watch my matches ${ui.livePage}")
+                    context.startActivity(Intent.createChooser(send, "Share link"))
+                }, modifier = Modifier.fillMaxWidth().testTag("watch_share")) { Text("Share link", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ui.livePage))) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Open page", fontWeight = FontWeight.Bold) }
+                SettingsSwitchRow(
+                    title = "Share all my matches",
+                    subtitle = (if (ui.shareAll) "New matches show on the page by themselves."
+                    else "Turn this on and every match shows on the page by itself, old and new, with player names. Now only matches where you tap Make Live are there.") +
+                        if (ui.code != null) " Turn it on in each phone you score with." else "",
+                    checked = ui.shareAll,
+                    onCheckedChange = { on ->
+                        askStop = !on
+                        if (on) scope.launch { sync.setShareAll(true) }
+                    },
+                    testTag = "watch_all_switch"
+                )
+                TextButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth().testTag("watch_choose")) {
+                    Text("Choose matches", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", fontWeight = FontWeight.Bold) } }
+    )
+}
+
+/** Show or hide each match for viewers. */
+@Composable
+private fun ChooseMatchesDialog(sync: PhoneSync, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var matches by remember { mutableStateOf<List<WatchMatch>?>(null) }
+    LaunchedEffect(sync) { matches = sync.watchList() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose matches") },
+        text = {
+            LazyColumn {
+                item { Text("Viewers see the matches that are on.") }
+                if (matches?.isEmpty() == true) item { Text("No matches yet.") }
+                items(matches.orEmpty(), key = { it.key }) { m ->
+                    SettingsSwitchRow(
+                        title = m.title,
+                        subtitle = DateFormat.getMediumDateFormat(context).format(Date(m.time)) + when (m.status) {
+                            "SCHEDULED" -> ", not started"
+                            "COMPLETED" -> ", finished"
+                            else -> ""
+                        },
+                        checked = m.shown,
+                        onCheckedChange = { on ->
+                            matches = matches?.map { if (it.key == m.key) it.copy(shown = on) else it }
+                            scope.launch { if (on) sync.setLive(m.key, true) else sync.hide(m.key) }
+                        },
+                        testTag = "watch_match"
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", fontWeight = FontWeight.Bold) } }
+    )
 }
 
 /** Both phones scored the same match without internet: the user picks which score is right. */

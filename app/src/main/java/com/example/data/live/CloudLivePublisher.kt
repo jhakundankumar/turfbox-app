@@ -14,11 +14,11 @@ class CloudLivePublisher(
     private val broadcastId: String,
     // Secret per broadcast: the first push claims the id, so only this phone can update it.
     private val key: String = UUID.randomUUID().toString(),
-    // Also lists the match on the page with all live matches
-    private val board: String? = null
+    // Also lists the match on the page with all matches. It changes when this phone connects to other phones.
+    private val board: () -> String? = { null }
 ) {
     @Volatile
-    private var listed = false
+    private var listed: String? = null
 
     data class PublishResult(
         val success: Boolean,
@@ -44,10 +44,25 @@ class CloudLivePublisher(
     /** Blocking; call from Dispatchers.IO. Tells web viewers the broadcast ended. */
     fun publishEnded() { post(JSONObject().put("ended", true)) }
 
+    /** Blocking; call from Dispatchers.IO. Viewers can't open the match any more. True when the server answered. */
+    fun publishHidden(): Boolean = send(JSONObject().put("hide", true))?.first.let { it == 200 || it == 403 }
+
+    /** Blocking; call from Dispatchers.IO. Another phone scores this match; only list it on this phone's page. */
+    fun publishListed(): Boolean = send(JSONObject().put("board", board()))?.first == 200
+
     /** Blocking; call from Dispatchers.IO. Pushes any JSON state (used for tournament pages). */
     fun publishState(state: JSONObject): Boolean = post(state) != null
 
-    private fun post(state: JSONObject): List<String>? =
+    private fun post(state: JSONObject): List<String>? {
+        val page = board()?.takeIf { it != listed && !state.optBoolean("ended") }
+        val reply = send(JSONObject().put("state", state).also { if (page != null) it.put("board", page) }) ?: return null
+        if (reply.first != 200) return null
+        if (page != null) listed = page
+        return runCatching { parseReports(reply.second) }.getOrNull()
+    }
+
+    /** The server's status and answer, or null without a connection. */
+    private fun send(body: JSONObject): Pair<Int, String>? =
         runCatching {
             val conn = URL("$BASE_URL/api/match/$broadcastId").openConnection() as HttpURLConnection
             try {
@@ -56,12 +71,9 @@ class CloudLivePublisher(
                 conn.readTimeout = 8_000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
-                val list = board != null && !listed && !state.optBoolean("ended")
-                val body = JSONObject().put("key", key).put("state", state).also { if (list) it.put("board", board) }.toString()
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode != 200) return@runCatching null
-                if (list) listed = true
-                parseReports(conn.inputStream.bufferedReader().use { it.readText() })
+                conn.outputStream.use { it.write(body.put("key", key).toString().toByteArray(Charsets.UTF_8)) }
+                val status = conn.responseCode
+                status to if (status == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
             } finally {
                 conn.disconnect()
             }

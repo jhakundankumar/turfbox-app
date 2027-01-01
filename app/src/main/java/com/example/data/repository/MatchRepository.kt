@@ -1158,7 +1158,7 @@ class MatchRepository(
     suspend fun importAllDataJson(json: String): Result<String> {
         return runCatching {
             val parsed = BackupManager.parseBackupJson(json)
-            clearAllData()
+            clearAllData(keepSharing = true)
 
             parsed.profiles.forEach { playerProfileDao.insertProfile(it) }
             parsed.teams.forEach { savedTeamDao.insertTeam(it) }
@@ -1234,8 +1234,9 @@ class MatchRepository(
         return newMatchId
     }
 
-    suspend fun clearAllData() {
-        PhoneSync.disconnectCurrent()
+    /** [keepSharing]: a backup is put back right after this, so "Share all my matches" stays as it was. */
+    suspend fun clearAllData(keepSharing: Boolean = false) {
+        PhoneSync.disconnectCurrent(keepSharing)
         matchDao.deleteAllBalls()
         matchDao.deleteAllMatches()
         tournamentDao.deleteAllTournaments()
