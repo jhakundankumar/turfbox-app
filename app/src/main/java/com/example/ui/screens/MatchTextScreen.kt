@@ -192,6 +192,7 @@ private fun CheckStep(
     val scoreColors = LocalTurfScoreColors.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val stats by games.careerStats.collectAsStateWithLifecycle()
+    val savedTeams by games.savedTeams.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<Open?>(null) }
     var renaming by remember { mutableStateOf<Int?>(null) }
     val all = teams.flatMap { it.mates }
@@ -256,7 +257,8 @@ private fun CheckStep(
                         Text(team.name, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Icon(Icons.Default.Edit, "Change team name", Modifier.size(18.dp), tint = muted)
                     }
-                    Text(count(team.mates.size, "player"), Modifier.padding(horizontal = 6.dp), color = muted, style = MaterialTheme.typography.bodySmall)
+                    val isNewTeam = savedTeams.none { TeamText.same(it.name, team.name) }
+                    Text(count(team.mates.size, "player") + if (isNewTeam) ", new team" else "", Modifier.padding(horizontal = 6.dp), color = muted, style = MaterialTheme.typography.bodySmall)
                     team.mates.forEachIndexed { at, mate ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { open = Open(side, at) }.heightIn(min = 48.dp).padding(horizontal = 6.dp),

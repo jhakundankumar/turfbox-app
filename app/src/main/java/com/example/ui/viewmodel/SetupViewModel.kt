@@ -23,14 +23,14 @@ import kotlin.random.Random
 data class MatchSetupState(
     val matchType: String = "Box Cricket", // Box Cricket, Normal
     val matchTitle: String = "",
-    val teamAName: String = "Turf Strikers",
-    val teamBName: String = "Box Royals",
+    val teamAName: String = "",
+    val teamBName: String = "",
     val playersPerTeam: Int = 6,
     val playersInput: String = "6",
     val totalOvers: Int = 6,
     val oversInput: String = "6",
-    val teamAPlayers: List<String> = List(6) { "Striker ${it + 1}" },
-    val teamBPlayers: List<String> = List(6) { "Royal ${it + 1}" },
+    val teamAPlayers: List<String> = emptyList(),
+    val teamBPlayers: List<String> = emptyList(),
     val tossWinner: String = "A",
     val tossDecision: String = "BAT",
     val lastManStanding: Boolean = true,
@@ -54,11 +54,15 @@ data class MatchSetupState(
     val groundSize: String = "Small (Indoor)",
     val lastCoinFlipLabel: String? = null
 ) {
+    /** What to show while a team has no name yet. */
+    val teamALabel: String get() = teamAName.ifBlank { "Team 1" }
+    val teamBLabel: String get() = teamBName.ifBlank { "Team 2" }
+
     val battingFirstTeamName: String
-        get() = if (isTeamABattingFirst) teamAName else teamBName
+        get() = if (isTeamABattingFirst) teamALabel else teamBLabel
 
     val bowlingFirstTeamName: String
-        get() = if (isTeamABattingFirst) teamBName else teamAName
+        get() = if (isTeamABattingFirst) teamBLabel else teamALabel
 
     val isTeamABattingFirst: Boolean
         get() = (tossWinner == "A" && tossDecision == "BAT") ||
@@ -139,12 +143,16 @@ class SetupViewModel(
         }
     }
 
-    /** New players from a message are saved once, when the match is made. Saved ones are left as they are. */
-    private suspend fun saveNewPlayers(names: List<String>) {
+    /** A new team and its players are saved once, when the match is made. Saved ones are left as they are. */
+    private suspend fun saveTeamAndPlayers(name: String, players: List<String>, captain: String) {
+        val saved = repository.observeSavedTeams().first().firstOrNull { TeamText.same(it.name, name) }
+        if (saved == null || RosterSerializer.deserialize(saved.playersSerialized).size < 2) {
+            repository.saveTeam(
+                (saved ?: SavedTeamEntity(name = name.trim())).copy(captainName = captain, playersSerialized = RosterSerializer.serialize(players))
+            )
+        }
         val have = repository.observeAllProfiles().first().map { it.name.trim().lowercase() }.toMutableSet()
-        names.map { it.trim() }
-            .filter { it.isNotEmpty() && !TeamText.isDummy(it) && have.add(it.lowercase()) }
-            .forEach { repository.savePlayerProfile(PlayerProfileEntity(name = it)) }
+        players.filter { have.add(it.lowercase()) }.forEach { repository.savePlayerProfile(PlayerProfileEntity(name = it)) }
     }
 
     /** Splits [players] into two fair teams and loads them as Team A and Team B. */
@@ -159,8 +167,8 @@ class SetupViewModel(
                 cur.copy(
                     playersPerTeam = size,
                     playersInput = size.toString(),
-                    teamAPlayers = resizeRoster(a, size, "Striker"),
-                    teamBPlayers = resizeRoster(b, size, "Royal")
+                    teamAPlayers = a.take(size),
+                    teamBPlayers = b.take(size)
                 )
             )
         }
@@ -215,8 +223,8 @@ class SetupViewModel(
         val parsed = digitsOnly.toIntOrNull()
         _state.update { cur ->
             if (parsed != null && parsed in 2..15) {
-                val newA = resizeRoster(cur.teamAPlayers, parsed, "Striker")
-                val newB = resizeRoster(cur.teamBPlayers, parsed, "Royal")
+                val newA = cur.teamAPlayers.take(parsed)
+                val newB = cur.teamBPlayers.take(parsed)
                 syncOpeners(
                     cur.copy(
                         playersInput = digitsOnly,
@@ -241,8 +249,8 @@ class SetupViewModel(
             val p = players.coerceIn(2, 15)
             val o = overs.coerceIn(1, 50)
             val mc = masterCount.coerceIn(0, 2)
-            val newA = resizeRoster(cur.teamAPlayers, p, "Striker")
-            val newB = resizeRoster(cur.teamBPlayers, p, "Royal")
+            val newA = cur.teamAPlayers.take(p)
+            val newB = cur.teamBPlayers.take(p)
             syncOpeners(
                 cur.copy(
                     totalOvers = o,
@@ -269,8 +277,8 @@ class SetupViewModel(
     fun stepPlayers(delta: Int) {
         _state.update { cur ->
             val next = (cur.playersPerTeam + delta).coerceIn(2, 15)
-            val newA = resizeRoster(cur.teamAPlayers, next, "Striker")
-            val newB = resizeRoster(cur.teamBPlayers, next, "Royal")
+            val newA = cur.teamAPlayers.take(next)
+            val newB = cur.teamBPlayers.take(next)
             syncOpeners(
                 cur.copy(
                     playersPerTeam = next,
@@ -296,84 +304,42 @@ class SetupViewModel(
         }
     }
 
+    /** Adds a player. Teams can be unequal, so the other side is left as it is. */
     fun addPlayerToTeam(isTeamA: Boolean, name: String) {
         val clean = name.trim()
         if (clean.isBlank()) return
         _state.update { cur ->
-            val currentList = (if (isTeamA) cur.teamAPlayers else cur.teamBPlayers).toMutableList()
-            val prefix = if (isTeamA) "Striker " else "Royal "
-            val placeholderIdx = currentList.indexOfFirst { it.startsWith(prefix) }
-            if (placeholderIdx >= 0) {
-                currentList[placeholderIdx] = clean
-                val next = if (isTeamA) cur.copy(teamAPlayers = currentList) else cur.copy(teamBPlayers = currentList)
-                syncOpeners(next)
-            } else if (currentList.size < 15) {
-                currentList.add(clean)
-                val newSize = maxOf(currentList.size, cur.playersPerTeam)
-                // ponytail: teams can be unequal, so the other side is left as it is
-                val otherList = if (isTeamA) cur.teamBPlayers else cur.teamAPlayers
-                val next = if (isTeamA) {
-                    cur.copy(playersPerTeam = newSize, playersInput = newSize.toString(), teamAPlayers = currentList, teamBPlayers = otherList)
-                } else {
-                    cur.copy(playersPerTeam = newSize, playersInput = newSize.toString(), teamAPlayers = otherList, teamBPlayers = currentList)
-                }
-                syncOpeners(next)
-            } else cur
+            val list = if (isTeamA) cur.teamAPlayers else cur.teamBPlayers
+            if (list.size >= 15 || list.any { it.equals(clean, ignoreCase = true) }) return@update cur
+            val size = maxOf(list.size + 1, cur.playersPerTeam)
+            syncOpeners(withSquad(cur, isTeamA, list + clean).copy(playersPerTeam = size, playersInput = size.toString()))
         }
     }
 
-    fun updateTeamAPlayer(index: Int, name: String) {
+    private fun withSquad(cur: MatchSetupState, isTeamA: Boolean, squad: List<String>) =
+        if (isTeamA) cur.copy(teamAPlayers = squad) else cur.copy(teamBPlayers = squad)
+
+    fun updateTeamAPlayer(index: Int, name: String) = updatePlayer(true, index, name)
+
+    fun updateTeamBPlayer(index: Int, name: String) = updatePlayer(false, index, name)
+
+    /** An empty name takes the player out of the squad. */
+    private fun updatePlayer(isTeamA: Boolean, index: Int, name: String) {
         _state.update { cur ->
-            val mutable = cur.teamAPlayers.toMutableList()
-            if (index in mutable.indices) mutable[index] = name
-            syncOpeners(cur.copy(teamAPlayers = mutable))
+            val list = if (isTeamA) cur.teamAPlayers else cur.teamBPlayers
+            syncOpeners(withSquad(cur, isTeamA, list.mapIndexed { n, old -> if (n == index) name.trim() else old }.filter { it.isNotEmpty() }))
         }
     }
 
-    fun updateTeamBPlayer(index: Int, name: String) {
-        _state.update { cur ->
-            val mutable = cur.teamBPlayers.toMutableList()
-            if (index in mutable.indices) mutable[index] = name
-            syncOpeners(cur.copy(teamBPlayers = mutable))
-        }
-    }
-
-    /** Loads a saved team with the [playing] players only. A short squad stays short, with no dummy names. */
+    /** Loads a saved team with the [playing] players only, its captain first. */
     fun importSavedTeam(isTeamA: Boolean, team: SavedTeamEntity, playing: List<String>) {
         _state.update { cur ->
-            val prefix = if (isTeamA) "Striker" else "Royal"
-            val sized = if (playing.size >= 2) playing.take(cur.playersPerTeam) else resizeRoster(playing, cur.playersPerTeam, prefix)
-            val next = if (isTeamA) {
-                cur.copy(teamAName = team.name, teamAPlayers = sized)
-            } else {
-                cur.copy(teamBName = team.name, teamBPlayers = sized)
-            }
-            syncOpeners(next)
+            val next = withSquad(cur, isTeamA, playing.sortedByDescending { it.equals(team.captainName.trim(), ignoreCase = true) }.take(cur.playersPerTeam))
+            syncOpeners(if (isTeamA) next.copy(teamAName = team.name) else next.copy(teamBName = team.name))
         }
     }
 
-    fun assignProfileToTeam(isTeamA: Boolean, profile: PlayerProfileEntity) {
-        val slots = _state.value.let { if (isTeamA) it.teamAPlayers else it.teamBPlayers }
-        if (slots.none { it.startsWith(if (isTeamA) "Striker " else "Royal ") }) {
-            // No empty slot: add to the squad instead of replacing a real player
-            if (slots.none { it.equals(profile.name, ignoreCase = true) }) addPlayerToTeam(isTeamA, profile.name)
-            return
-        }
-        _state.update { cur ->
-            val currentList = (if (isTeamA) cur.teamAPlayers else cur.teamBPlayers).toMutableList()
-            if (currentList.any { it.equals(profile.name, ignoreCase = true) }) return@update cur
-            val preferredIdx = (profile.battingPosition - 1).coerceIn(0, currentList.lastIndex)
-            val prefix = if (isTeamA) "Striker " else "Royal "
-            val targetIdx = if (currentList[preferredIdx].startsWith(prefix)) {
-                preferredIdx
-            } else {
-                currentList.indexOfFirst { it.startsWith(prefix) }.takeIf { it >= 0 } ?: preferredIdx
-            }
-            currentList[targetIdx] = profile.name
-            val next = if (isTeamA) cur.copy(teamAPlayers = currentList) else cur.copy(teamBPlayers = currentList)
-            syncOpeners(next)
-        }
-    }
+    fun assignProfileToTeam(isTeamA: Boolean, profile: PlayerProfileEntity) = addPlayerToTeam(isTeamA, profile.name)
 
     fun updateToss(winner: String? = null, decision: String? = null) {
         _state.update { cur ->
@@ -389,7 +355,7 @@ class SetupViewModel(
     fun flipCoin() {
         val isHeads = Random.nextBoolean()
         val winner = if (isHeads) "A" else "B"
-        val winnerName = if (winner == "A") _state.value.teamAName.ifBlank { "Team A" } else _state.value.teamBName.ifBlank { "Team B" }
+        val winnerName = if (winner == "A") _state.value.teamALabel else _state.value.teamBLabel
         _state.update { cur ->
             syncOpeners(
                 cur.copy(
@@ -474,32 +440,40 @@ class SetupViewModel(
         _state.update { it.copy(openingBowler = name) }
     }
 
+    private fun squad(list: List<String>) = TeamText.withCaptain(list.map { it.trim() }.filter { it.isNotEmpty() })
+
+    /** Why the match can't start yet, or null. Both teams need a name and at least 2 players; there are no default teams. */
+    fun teamProblem(cur: MatchSetupState): String? {
+        if (cur.teamAName.isBlank()) return "Select Team 1, or give it a name."
+        if (cur.teamBName.isBlank()) return "Select Team 2, or give it a name."
+        if (TeamText.same(cur.teamAName, cur.teamBName)) return "Give the two teams different names."
+        for ((name, list) in listOf(cur.teamAName to squad(cur.teamAPlayers), cur.teamBName to squad(cur.teamBPlayers))) {
+            if (list.size < 2) return "$name needs at least 2 players."
+            val twice = list.filterIndexed { n, p -> list.take(n).any { TeamText.same(it, p) } }.firstOrNull()
+            if (twice != null) return "$twice is in $name twice."
+        }
+        return null
+    }
+
     /** What to check before the start. The match can still start. */
     fun teamWarnings(cur: MatchSetupState): List<String> {
-        val size = cur.playersInput.toIntOrNull()?.coerceIn(2, 15) ?: cur.playersPerTeam
-        val keep = setOf(cur.opener1, cur.opener2, cur.openingBowler)
-        fun side(list: List<String>, prefix: String) =
-            dropPlaceholders(resizeRoster(list, size, prefix), prefix, keep).map { it.trim() }.filter { it.isNotEmpty() }
-        val a = side(cur.teamAPlayers, "Striker")
-        val b = side(cur.teamBPlayers, "Royal")
+        val a = squad(cur.teamAPlayers)
+        val b = squad(cur.teamBPlayers)
         val both = a.filter { name -> b.any { it.equals(name, ignoreCase = true) } }
         return buildList {
-            if (a.size != b.size) add("Teams are not equal: ${cur.teamAName} has ${a.size}, ${cur.teamBName} has ${b.size}.")
+            if (a.size != b.size) add("Teams are not equal: ${cur.teamALabel} has ${a.size}, ${cur.teamBLabel} has ${b.size}.")
             if (both.isNotEmpty()) add("${both.joinToString(", ")} ${if (both.size == 1) "is" else "are"} in both teams.")
         }
     }
 
     fun startMatch(schedule: Boolean = false, onMatchCreated: (Long) -> Unit) {
         val cur = _state.value
+        if (teamProblem(cur) != null) return
         val resolvedOvers = cur.oversInput.toIntOrNull()?.coerceIn(1, 50) ?: cur.totalOvers
-        val resolvedPlayers = cur.playersInput.toIntOrNull()?.coerceIn(2, 15) ?: cur.playersPerTeam
         val resolvedMasterOvers = cur.masterOversInput.toIntOrNull()?.coerceIn(0, 2) ?: 0
         val resolvedWicketDeduction = cur.masterOverWicketDeductionInput.toIntOrNull()?.coerceIn(0, 50) ?: 0
-        val keep = setOf(cur.opener1, cur.opener2, cur.openingBowler)
-        val resizedA = dropPlaceholders(resizeRoster(cur.teamAPlayers, resolvedPlayers, "Striker"), "Striker", keep)
-            .mapIndexed { idx, name -> name.trim().ifBlank { "Player A${idx + 1}" } }
-        val resizedB = dropPlaceholders(resizeRoster(cur.teamBPlayers, resolvedPlayers, "Royal"), "Royal", keep)
-            .mapIndexed { idx, name -> name.trim().ifBlank { "Player B${idx + 1}" } }
+        val resizedA = squad(cur.teamAPlayers)
+        val resizedB = squad(cur.teamBPlayers)
         val cleanState = syncOpeners(
             cur.copy(
                 totalOvers = resolvedOvers,
@@ -514,10 +488,14 @@ class SetupViewModel(
         )
 
         viewModelScope.launch {
-            if (_textTeams.value != null) saveNewPlayers(cleanState.teamAPlayers + cleanState.teamBPlayers)
+            val fromText = _textTeams.value
+            listOf(cleanState.teamAName to cleanState.teamAPlayers, cleanState.teamBName to cleanState.teamBPlayers).forEachIndexed { n, (name, players) ->
+                // No captain in the message: the team is saved without one
+                saveTeamAndPlayers(name, players, if (fromText?.getOrNull(n)?.captain != false) players.first() else "")
+            }
             val matchId = repository.createMatch(
-                teamAName = cleanState.teamAName.ifBlank { "Turf Strikers" },
-                teamBName = cleanState.teamBName.ifBlank { "Box Royals" },
+                teamAName = cleanState.teamAName.trim(),
+                teamBName = cleanState.teamBName.trim(),
                 teamAPlayers = cleanState.teamAPlayers,
                 teamBPlayers = cleanState.teamBPlayers,
                 totalOvers = cleanState.totalOvers,
@@ -546,21 +524,6 @@ class SetupViewModel(
             )
             if (schedule) repository.markScheduled(matchId)
             onMatchCreated(matchId)
-        }
-    }
-
-    /** Unequal teams: once a side has 2+ real names, its unfilled "Striker 4"-style slots are dropped. */
-    private fun dropPlaceholders(list: List<String>, prefix: String, keep: Set<String>): List<String> {
-        val dummy = Regex("^$prefix \\d+$")
-        val real = list.filter { it.isNotBlank() && !dummy.matches(it.trim()) }
-        return if (real.size >= 2) list.filter { it in real || (it.isNotBlank() && it in keep) } else list
-    }
-
-    private fun resizeRoster(current: List<String>, targetSize: Int, prefix: String): List<String> {
-        return if (current.size >= targetSize) {
-            current.take(targetSize)
-        } else {
-            current + List(targetSize - current.size) { "$prefix ${current.size + it + 1}" }
         }
     }
 

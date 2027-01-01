@@ -28,7 +28,7 @@ class TeamsViewModel(
     fun saveTeam(id: Long, name: String, captainName: String, players: List<String>) {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return
-        val cleanPlayers = players.map { it.trim() }.filter { it.isNotBlank() }
+        val cleanPlayers = com.example.data.engine.TeamText.withCaptain(players.map { it.trim() }.filter { it.isNotBlank() })
         val captain = captainName.trim().ifBlank { cleanPlayers.firstOrNull().orEmpty() }
         viewModelScope.launch {
             repository.saveTeam(

@@ -291,6 +291,7 @@ function setConn(state, msg) {
   }
 }
 
+const capTag = (name, cap) => (name && cap && name.toLowerCase() === cap.toLowerCase()) ? ' <span class="cap">C</span>' : '';
 function render(s) {
   latest = s;
   const inn = (s.activeInningsNumber === 2 && s.innings2) ? s.innings2 : s.innings1;
@@ -359,7 +360,6 @@ function render(s) {
   const st = batters.find(b => b.n === inn.striker);
   const nst = batters.find(b => b.n === inn.nonStriker);
 
-  const capTag = (name, cap) => (name && cap && name.toLowerCase() === cap.toLowerCase()) ? ' <span class="cap">C</span>' : '';
   document.getElementById('strikerName').innerHTML = esc(inn.striker || '—') + capTag(inn.striker, batCap);
   document.getElementById('strikerRuns').innerHTML = (st ? st.r : 0) + '<span class="mono">(' + (st ? st.b : 0) + ')</span>';
   document.getElementById('strikerBounds').textContent = (st ? st.f : 0) + '×4 · ' + (st ? st.s : 0) + '×6';
@@ -417,7 +417,7 @@ function renderScorecard(s) {
 
   const bowlers = inn.bowlers || [];
   document.getElementById('bowlBody').innerHTML = bowlers.length ? bowlers.map(bw =>
-    '<tr><td><strong>' + esc(bw.n) + '</strong></td><td class="mono">' + esc(bw.ov) + '</td><td class="mono">' + bw.m + '</td><td class="mono">' + bw.r + '</td>' +
+    '<tr><td><strong>' + esc(bw.n) + '</strong>' + capTag(bw.n, inn.bowlingTeamName === s.teamAName ? s.teamACaptain : s.teamBCaptain) + '</td><td class="mono">' + esc(bw.ov) + '</td><td class="mono">' + bw.m + '</td><td class="mono">' + bw.r + '</td>' +
     '<td class="mono" style="color:' + (bw.w > 0 ? 'var(--coral)' : 'var(--text)') + ';font-weight:800;">' + bw.w + '</td><td class="mono">' + Number(bw.ec || 0).toFixed(1) + '</td></tr>'
   ).join('') : '<tr><td colspan="6" class="muted">No overs bowled yet.</td></tr>';
 

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.RosterSerializer
 import com.example.data.local.SavedTeamEntity
 import com.example.data.model.PointsTableRow
 import com.example.data.model.TournamentSnapshot
@@ -797,7 +798,12 @@ private fun CreateTournamentDialog(
     var format by remember { mutableStateOf("League") }
     var oversInput by remember { mutableStateOf("6") }
     var playersInput by remember { mutableStateOf("6") }
-    var teamsInput by remember { mutableStateOf("Turf Strikers\nBox Royals\nNight Owls\nCage Kings") }
+    var teamsInput by remember { mutableStateOf("") }
+    val teamList = teamsInput.lines().map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+    // Only real teams play: a team without players would get numbered ones
+    val notReady = teamList.filter { name ->
+        savedTeams.none { it.name.trim().equals(name, ignoreCase = true) && RosterSerializer.deserialize(it.playersSerialized).size >= 2 }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -871,10 +877,16 @@ private fun CreateTournamentDialog(
                     minLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (notReady.isNotEmpty()) {
+                    Text(
+                        "Add these in My Teams first, with at least 2 players: ${notReady.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
-            val teamList = teamsInput.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
             Button(
                 onClick = {
                     onCreate(
@@ -886,7 +898,7 @@ private fun CreateTournamentDialog(
                         teamList
                     )
                 },
-                enabled = teamList.size >= 2,
+                enabled = teamList.size >= 2 && notReady.isEmpty(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scoreColors.limeAccent,
                     contentColor = scoreColors.onLimeAccent

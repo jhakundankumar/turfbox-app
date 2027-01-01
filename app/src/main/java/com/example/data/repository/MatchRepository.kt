@@ -198,6 +198,8 @@ class MatchRepository(
                     activeNonStriker = "",
                     activeBowler = "",
                     matchTitle = "Match ${idx + 1}: $teamA vs $teamB",
+                    teamACaptain = rosterA.firstOrNull().orEmpty(),
+                    teamBCaptain = rosterB.firstOrNull().orEmpty(),
                     tournamentId = tournamentId
                 )
             )
@@ -207,7 +209,10 @@ class MatchRepository(
     }
 
     private fun buildRoster(saved: SavedTeamEntity?, teamName: String, count: Int): List<String> {
-        val existing = saved?.let { RosterSerializer.deserialize(it.playersSerialized) }.orEmpty()
+        // The captain first, so a captain is always in the squad that plays
+        val existing = saved?.let { t ->
+            RosterSerializer.deserialize(t.playersSerialized).sortedByDescending { it.equals(t.captainName.trim(), ignoreCase = true) }
+        }.orEmpty()
         return if (existing.size >= count) {
             existing.take(count)
         } else if (existing.size >= 2) {
@@ -254,8 +259,8 @@ class MatchRepository(
         allowRetire: Boolean = true,
         matchTitle: String = ""
     ): Long {
-        val cleanA = teamAName.trim().ifBlank { "Turf Strikers" }
-        val cleanB = teamBName.trim().ifBlank { "Box Royals" }
+        val cleanA = teamAName.trim().ifBlank { "Team 1" }
+        val cleanB = teamBName.trim().ifBlank { "Team 2" }
         val cleanMasterOvers = masterOversPerInnings.coerceIn(0, 2)
         val cleanMultiplier = 2
         val cleanPenalty = -kotlin.math.abs(masterOverWicketPenalty).coerceIn(0, 50)

@@ -59,4 +59,11 @@ class TeamTextTest {
         assertEquals(2, moved[1].mates.size)
         assertEquals("Team B needs at least 2 players", TeamText.problem(TeamText.drop(moved, 1, 0)))
     }
+
+    @Test
+    fun captainNoteInATypedList() {
+        assertEquals(listOf("Sam", "Amit", "Bo (Jr)"), TeamText.withCaptain(listOf("Amit", "Sam (c)", "Bo (Jr)")))
+        assertEquals(listOf("Amit", "Sam"), TeamText.withCaptain(listOf("Amit (Captain)", "Sam")))
+        assertEquals(listOf("Amit", "Sam"), TeamText.withCaptain(listOf("Amit", "Sam")))
+    }
 }

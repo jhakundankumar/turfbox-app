@@ -79,6 +79,14 @@ object TeamText {
         return EDGES.replace(SPACES.replace(name, " "), "").take(40).trim() to captain
     }
 
+    /** "Sam (c)" typed in a list makes Sam the captain: first in the list, without the note. */
+    fun withCaptain(names: List<String>): List<String> {
+        val people = names.map { it to person(it) }
+        val clean = people.map { (raw, p) -> if (p.second && p.first.isNotEmpty()) p.first else raw }
+        val at = people.indexOfFirst { it.second.second }
+        return if (at > 0) listOf(clean[at]) + clean.filterIndexed { n, _ -> n != at } else clean
+    }
+
     private fun item(line: String): Item? {
         val m = NUMBERED.find(line)
         if (m != null) return if (NOT_ITEM.containsMatchIn(line)) null else Item(m.groupValues[1].toInt(), m.groupValues[2])

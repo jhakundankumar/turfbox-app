@@ -956,7 +956,8 @@ private fun SpectatorScorecardTab(
                                     .padding(vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(bw.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.9f))
+                                val bowlingCaptain = if (inn.battingTeamName == snapshot.teamAName) snapshot.teamBCaptain else snapshot.teamACaptain
+                                Text(com.example.ui.components.withC(bw.name, bowlingCaptain), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.9f))
                                 Text(bw.oversFormatted, style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily), textAlign = TextAlign.End, modifier = Modifier.weight(0.65f))
                                 Text("${bw.maidens}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.45f))
                                 Text("${bw.runsConceded}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily), textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))

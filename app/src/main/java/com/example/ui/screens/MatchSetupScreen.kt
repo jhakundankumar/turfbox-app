@@ -712,8 +712,15 @@ private fun SetupSquadsAndTossStep(
     var showAutoPick by remember { mutableStateOf(false) }
     var checkBefore by remember { mutableStateOf<(() -> Unit)?>(null) } // what to do after "Start anyway"
     val warnings = remember(state) { viewModel.teamWarnings(state) }
+    val problem = remember(state) { viewModel.teamProblem(state) }
+    val context = LocalContext.current
+    fun begin(go: () -> Unit) {
+        if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+        else if (warnings.isEmpty()) go()
+        else checkBefore = go
+    }
 
-    val activeTeamName = if (editingTeamA) state.teamAName else state.teamBName
+    val activeTeamName = if (editingTeamA) state.teamALabel else state.teamBLabel
     val activeRoster = if (editingTeamA) state.teamAPlayers else state.teamBPlayers
     val activeAccent = if (editingTeamA) scoreColors.limeAccent else scoreColors.skyAccent
     val profilesByName = remember(savedProfiles) { savedProfiles.associateBy { it.name.trim().lowercase() } }
@@ -766,7 +773,7 @@ private fun SetupSquadsAndTossStep(
                 ) {
                     Column(Modifier.weight(1f)) {
                         TeamSelectorPill(
-                            name = state.teamAName,
+                            name = state.teamALabel,
                             accent = scoreColors.limeAccent,
                             selected = editingTeamA,
                             onSelect = { editingTeamA = true },
@@ -791,7 +798,7 @@ private fun SetupSquadsAndTossStep(
                     )
                     Column(Modifier.weight(1f)) {
                         TeamSelectorPill(
-                            name = state.teamBName,
+                            name = state.teamBLabel,
                             accent = scoreColors.skyAccent,
                             selected = !editingTeamA,
                             onSelect = { editingTeamA = false },
@@ -832,7 +839,7 @@ private fun SetupSquadsAndTossStep(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "${activeRoster.size} of ${state.playersPerTeam} players · tap to rename",
+                        text = "${activeRoster.size} of ${state.playersPerTeam} players · tap to change",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -986,7 +993,7 @@ private fun SetupSquadsAndTossStep(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("A" to state.teamAName, "B" to state.teamBName).forEach { (key, name) ->
+                        listOf("A" to state.teamALabel, "B" to state.teamBLabel).forEach { (key, name) ->
                             val selected = state.tossWinner == key
                             Surface(
                                 modifier = Modifier
@@ -1053,23 +1060,23 @@ private fun SetupSquadsAndTossStep(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (warnings.isNotEmpty()) {
+            if (problem != null || warnings.isNotEmpty()) {
                 Text(
-                    text = warnings.joinToString(" ") + " You can still start.",
+                    text = problem ?: (warnings.joinToString(" ") + " You can still start."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("setup_team_warning")
                 )
             }
             OutlinedButton(
-                onClick = { if (warnings.isEmpty()) onScheduleMatch() else checkBefore = onScheduleMatch },
+                onClick = { begin(onScheduleMatch) },
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth().testTag("setup_schedule_match_button")
             ) {
                 Text("Schedule for later · toss when it starts", fontWeight = FontWeight.Bold)
             }
             Button(
-                onClick = { if (warnings.isEmpty()) onStartMatch() else checkBefore = onStartMatch },
+                onClick = { begin(onStartMatch) },
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scoreColors.limeAccent,
@@ -1151,6 +1158,7 @@ private fun SetupSquadsAndTossStep(
                         value = editedName,
                         onValueChange = { editedName = it },
                         label = { Text("Player name") },
+                        supportingText = { Text("Leave it empty to remove this player") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1430,7 +1438,7 @@ private fun AutoPickTeamsDialog(
                 }
                 if (selected.size % 2 == 1) {
                     Text(
-                        "Odd number: one team gets an empty slot you can fill or leave as a placeholder.",
+                        "Odd number: one team has one player more.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -470,13 +470,19 @@ private fun TeamScoreTile(
     }
 }
 
+/** "Sam (C)" for the captain. */
+internal fun withC(name: String, captain: String): String =
+    if (captain.isNotBlank() && name.trim().equals(captain.trim(), ignoreCase = true)) "$name (C)" else name
+
 @Composable
 fun InningsScorecardContent(
     innings: InningsState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    battingCaptain: String = "",
+    bowlingCaptain: String = ""
 ) {
     if (isPro()) {
-        ProInningsTables(innings, modifier)
+        ProInningsTables(innings, modifier, battingCaptain, bowlingCaptain)
         return
     }
     val scoreColors = LocalTurfScoreColors.current
@@ -533,7 +539,7 @@ fun InningsScorecardContent(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = batter.name + if (isNotOut) "*" else "",
+                                    text = withC(batter.name, battingCaptain) + if (isNotOut) "*" else "",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -594,7 +600,7 @@ fun InningsScorecardContent(
                 if (didNotBat.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Yet to bat: ${didNotBat.joinToString(", ") { it.name }}",
+                        text = "Yet to bat: ${didNotBat.joinToString(", ") { withC(it.name, battingCaptain) }}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -646,7 +652,7 @@ fun InningsScorecardContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = bowler.name,
+                                text = withC(bowler.name, bowlingCaptain),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,

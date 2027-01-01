@@ -200,7 +200,7 @@ private fun EmptyLine(text: String) =
     Text(text, Modifier.padding(ProSpace.m), color = pro.textSecondary, style = ProType.body)
 
 @Composable
-fun ProInningsTables(innings: InningsState, modifier: Modifier = Modifier) {
+fun ProInningsTables(innings: InningsState, modifier: Modifier = Modifier, battingCaptain: String = "", bowlingCaptain: String = "") {
     val t = pro
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ProSpace.l)) {
         Column(verticalArrangement = Arrangement.spacedBy(ProSpace.s)) {
@@ -217,7 +217,7 @@ fun ProInningsTables(innings: InningsState, modifier: Modifier = Modifier) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                b.name + if (b.isOut) "" else "*", color = t.textPrimary, style = ProType.bodyStrong,
+                                withC(b.name, battingCaptain) + if (b.isOut) "" else "*", color = t.textPrimary, style = ProType.bodyStrong,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -254,7 +254,7 @@ fun ProInningsTables(innings: InningsState, modifier: Modifier = Modifier) {
                 if (waiting.isNotEmpty()) {
                     ProDivider()
                     Text(
-                        "Yet to bat: ${waiting.joinToString(", ") { it.name }}",
+                        "Yet to bat: ${waiting.joinToString(", ") { withC(it.name, battingCaptain) }}",
                         Modifier.padding(ProSpace.m), color = t.textSecondary, style = ProType.caption
                     )
                 }
@@ -273,7 +273,7 @@ fun ProInningsTables(innings: InningsState, modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            b.name, Modifier.weight(1f), color = t.textPrimary, style = ProType.bodyStrong,
+                            withC(b.name, bowlingCaptain), Modifier.weight(1f), color = t.textPrimary, style = ProType.bodyStrong,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         Cell(b.oversFormatted, 36.dp, t.textSecondary)

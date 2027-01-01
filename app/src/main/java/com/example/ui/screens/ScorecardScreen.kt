@@ -251,7 +251,13 @@ fun ScorecardScreen(
                                     )
                                 }
                                 item(key = "innings_tables") {
-                                    InningsScorecardContent(innings = activeInnForView)
+                                    val m = snapshot.match
+                                    val aBats = activeInnForView.battingTeamName == m.teamAName
+                                    InningsScorecardContent(
+                                        innings = activeInnForView,
+                                        battingCaptain = if (aBats) m.teamACaptain else m.teamBCaptain,
+                                        bowlingCaptain = if (aBats) m.teamBCaptain else m.teamACaptain
+                                    )
                                 }
                                 if (snapshot.isMatchOver) {
                                     item(key = "awards") {
