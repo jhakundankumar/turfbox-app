@@ -60,6 +60,10 @@ object SyncCodec {
         Regex("join/([a-z0-9]{12})\\b", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.lowercase()
             ?: text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.takeIf { it.length == 12 }
 
+    /** A 6-digit number that stands for a long code. It may be typed as "652 282". */
+    fun shortIn(text: String): String? =
+        text.filterNot { it.isWhitespace() || it == '-' }.takeIf { t -> t.length == 6 && t.all { it in '0'..'9' } }
+
     /** A link that makes its opener the scorer also names the phone that gave it: join/<code>/<phone>. */
     fun giverIn(text: String): String? =
         Regex("join/[a-z0-9]{12}/([a-z0-9]{10})\\b", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.lowercase()
@@ -339,6 +343,9 @@ data class PhoneSyncUi(
     fun isScoredElsewhere(match: MatchEntity) = scoredElsewhere.isNotEmpty() && SyncCodec.matchKey(match) in scoredElsewhere
 }
 
+/** A 6-digit [number] for [code]. The server accepts it once, until [until]. [phones]: how many were connected when it was made. */
+class ShortCode(val number: String, val code: String, val until: Long, val phones: Int)
+
 /**
  * Keeps records the same on every phone that has the code. Each code is one group: the main group holds all matches, teams,
  * players, tournaments and player photos; a shared match is a group with only that match in it.
@@ -424,6 +431,25 @@ class PhoneSync private constructor(context: Context) {
     /** Makes a new code for the whole phone. Returns null when it worked, else what went wrong. */
     suspend fun create(): String? = connect(Group(randomText(12)).apply { make = true })
 
+    /** A short number for the whole-phone code, or null when the server can't be reached. */
+    suspend fun shortCode(): ShortCode? = withContext(Dispatchers.IO) {
+        val g = lock.withLock { main } ?: return@withContext null
+        val code = g.code
+        val reply = runCatching { post(code, JSONObject().put("short", true)) }.getOrNull() ?: return@withContext null
+        ShortCode(reply.getString("short"), code, System.currentTimeMillis() + reply.getLong("secs") * 1000, g.phones.size)
+    }
+
+    /** Connects with a short number from the other phone. Returns null when it worked, else what went wrong. */
+    suspend fun joinShort(number: String): String? {
+        val reply = withContext(Dispatchers.IO) { runCatching { post(number, JSONObject()).getString("code") } }
+        val code = reply.getOrNull() ?: return when ((reply.exceptionOrNull() as? HttpError)?.status) {
+            404 -> "That number does not work. It may be old or already used. Get a new one."
+            429 -> "Too many tries. Wait 10 minutes, or use the long code."
+            else -> "Could not connect. Check your internet and try again."
+        }
+        return join(code).problem
+    }
+
     /** [oneOnly]: accept only a shared match, so a whole-phone code can't send everything by mistake. */
     suspend fun join(code: String, oneOnly: Boolean = false): JoinResult {
         val known = lock.withLock { groups().firstOrNull { it.code == code } }
@@ -490,7 +516,7 @@ class PhoneSync private constructor(context: Context) {
             g.gone || g.error == "gone" -> "That code does not work. It may have been stopped, or be a backup code."
             g.error == "all" ->
                 if (lock.withLock { main != null }) "This phone is already connected. Disconnect it first."
-                else "That code connects whole phones. Enter it in Settings, Connect phones."
+                else "That code connects whole phones. Enter it in Settings, Connect phones and computers."
             g.error.isNotEmpty() -> "Could not connect. Check your internet and try again."
             else -> null
         }

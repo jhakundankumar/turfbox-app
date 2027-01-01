@@ -37,6 +37,7 @@ import com.example.data.model.MatchSnapshot
 import com.example.data.sync.ConnectedPhone
 import com.example.data.sync.PhoneSync
 import com.example.data.sync.PhoneSyncUi
+import com.example.data.sync.ShortCode
 import com.example.data.sync.SyncCodec
 import com.example.data.transfer.MatchTransferCodec
 import com.example.ui.components.BallEventPill
@@ -62,6 +63,12 @@ fun ConnectPhonesRow() {
     var askDisconnect by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ConnectedPhone?>(null) }
+    var short by remember { mutableStateOf<ShortCode?>(null) }
+    var showLong by remember { mutableStateOf(false) }
+    LaunchedEffect(short) {
+        short?.let { delay(it.until - System.currentTimeMillis()) }
+        short = null
+    }
 
     fun connect(action: suspend () -> String?) {
         if (busy) return
@@ -73,12 +80,17 @@ fun ConnectPhonesRow() {
         }
     }
 
+    suspend fun newNumber(): String? {
+        short = sync.shortCode()
+        return if (short == null) "Could not get a number. Check your internet, or use the long code." else null
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
-            text = "Connect phones",
+            text = "Connect phones and computers",
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -86,14 +98,34 @@ fun ConnectPhonesRow() {
         val status = when {
             busy -> "Connecting"
             message.isNotEmpty() -> message
-            code == null -> "Keep matches, tournaments, teams, players and photos the same on Android and iPhone."
+            code == null -> "Keep matches, tournaments, teams, players and photos the same on all your phones and computers."
             ui.error == "offline" -> "No internet. Changes are kept and sent later."
             ui.error == "gone" -> "This phone was removed or the code was stopped. Your matches stay here. To connect again, tap Disconnect and enter the new code."
             ui.error == "server" -> "Could not sync. Trying again soon."
             ui.syncedAt > 0L -> "Up to date, ${DateFormat.getTimeFormat(context).format(Date(ui.syncedAt))}"
             else -> "Connecting"
         }
-        if (code != null && !busy) {
+        // Gone when it is used: then one more phone is connected
+        val number = short?.takeIf { it.code == code && ui.phones.size <= it.phones }
+        if (number != null && !busy) {
+            Text(
+                text = "On your other phone or computer: Settings, I have a code. Then enter this number.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = number.number.chunked(3).joinToString(" "),
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("sync_short_code")
+            )
+            Text(
+                text = "Works once, until ${DateFormat.getTimeFormat(context).format(Date(number.until))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (code != null && showLong && !busy) {
             Text(
                 text = code.chunked(4).joinToString(" "),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -101,7 +133,7 @@ fun ConnectPhonesRow() {
                 modifier = Modifier.testTag("sync_code")
             )
             Text(
-                text = "Enter this code on your other phone. Anyone with it can change your matches.",
+                text = "The long code always works. Anyone with it can change your matches.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -111,20 +143,27 @@ fun ConnectPhonesRow() {
             style = MaterialTheme.typography.bodySmall,
             color = if (message.isNotEmpty() && !busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (code != null && number == null && ui.error.isEmpty() && !busy) {
+            TextButton(onClick = { connect { newNumber() } }, modifier = Modifier.testTag("sync_short_new")) {
+                Text("Connect another device", fontWeight = FontWeight.Bold)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (code == null || busy) {
-                TextButton(enabled = !busy, onClick = { connect { sync.create() } }, modifier = Modifier.testTag("sync_new_code")) {
+                TextButton(enabled = !busy, onClick = { connect { sync.create() ?: newNumber() } }, modifier = Modifier.testTag("sync_new_code")) {
                     Text("Get a code", fontWeight = FontWeight.Bold)
                 }
                 TextButton(enabled = !busy, onClick = { askCode = true }, modifier = Modifier.testTag("sync_enter_code")) {
                     Text("I have a code", fontWeight = FontWeight.Bold)
                 }
             } else {
-                TextButton(onClick = {
+                if (!showLong) TextButton(onClick = { showLong = true }, modifier = Modifier.testTag("sync_long_code")) {
+                    Text("Use the long code", fontWeight = FontWeight.Bold)
+                } else TextButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(Intent.EXTRA_TEXT, "TurfBox code to connect phones: $code")
                     context.startActivity(Intent.createChooser(send, "Share code"))
-                }) { Text("Share code", fontWeight = FontWeight.Bold) }
+                }) { Text("Share long code", fontWeight = FontWeight.Bold) }
                 TextButton(onClick = { askDisconnect = true }) { Text("Disconnect", fontWeight = FontWeight.Bold) }
             }
         }
@@ -188,26 +227,27 @@ fun ConnectPhonesRow() {
 
     if (askCode) {
         var input by remember { mutableStateOf("") }
+        val number = SyncCodec.shortIn(input)
         val clean = SyncCodec.codeIn(input)
         AlertDialog(
             onDismissRequest = { askCode = false },
-            title = { Text("Connect to your other phone") },
+            title = { Text("Connect to your other device") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Matches, teams and players from both phones are joined. Nothing is deleted.")
+                    Text("Matches, teams and players from both are joined. Nothing is deleted.")
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it.take(200) },
                         singleLine = true,
-                        label = { Text("12-letter code") },
+                        label = { Text("6-digit number or long code") },
                         modifier = Modifier.fillMaxWidth().testTag("sync_code_input")
                     )
                 }
             },
             confirmButton = {
-                Button(enabled = clean != null, onClick = {
+                Button(enabled = number != null || clean != null, onClick = {
                     askCode = false
-                    connect { clean?.let { sync.join(it).problem } }
+                    connect { if (number != null) sync.joinShort(number) else clean?.let { sync.join(it).problem } }
                 }) { Text("Connect", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { askCode = false }) { Text("Cancel") } }
