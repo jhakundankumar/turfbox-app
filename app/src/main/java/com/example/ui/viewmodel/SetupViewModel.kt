@@ -6,11 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.PlayerProfileEntity
 import com.example.data.local.RosterSerializer
 import com.example.data.local.SavedTeamEntity
+import com.example.data.engine.TeamText
+import com.example.data.engine.TextTeam
 import com.example.data.repository.MatchRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -88,6 +92,60 @@ class SetupViewModel(
 
     val careerStats: StateFlow<List<com.example.data.model.PlayerCareerStats>> = repository.observePlayerCareerStats()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // ---- Match from a WhatsApp message ----
+
+    private val _messageText = MutableStateFlow("")
+    val messageText: StateFlow<String> = _messageText.asStateFlow()
+
+    private val _textTeams = MutableStateFlow<List<TextTeam>?>(null)
+    /** The two teams from the message while the user checks them. Null until "Check teams". */
+    val textTeams: StateFlow<List<TextTeam>?> = _textTeams.asStateFlow()
+
+    /** Every name this phone knows. Stats are kept by name, so names in saved teams and old matches count too. */
+    val knownNames: StateFlow<List<String>> = combine(
+        repository.observeAllProfiles(), repository.observeSavedTeams(), repository.observeAllMatchSnapshots()
+    ) { profiles, teams, matches ->
+        (profiles.map { it.name.trim() } +
+            teams.flatMap { RosterSerializer.deserialize(it.playersSerialized) } +
+            matches.flatMap { RosterSerializer.deserialize(it.match.teamAPlayersSerialized) + RosterSerializer.deserialize(it.match.teamBPlayersSerialized) })
+            .filter { it.isNotEmpty() && !TeamText.isDummy(it) }
+            .distinctBy { it.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setMessageText(text: String) {
+        _messageText.value = text
+    }
+
+    fun setTextTeams(teams: List<TextTeam>?) {
+        _textTeams.value = teams
+    }
+
+    /** Puts the checked teams into the match setup. The squads may have different sizes. */
+    fun useTextTeams() {
+        val (a, b) = _textTeams.value ?: return
+        val size = maxOf(a.mates.size, b.mates.size).coerceIn(2, 15)
+        _state.update { cur ->
+            syncOpeners(
+                cur.copy(
+                    teamAName = a.name,
+                    teamBName = b.name,
+                    playersPerTeam = size,
+                    playersInput = size.toString(),
+                    teamAPlayers = a.mates.map { it.name },
+                    teamBPlayers = b.mates.map { it.name }
+                )
+            )
+        }
+    }
+
+    /** New players from a message are saved once, when the match is made. Saved ones are left as they are. */
+    private suspend fun saveNewPlayers(names: List<String>) {
+        val have = repository.observeAllProfiles().first().map { it.name.trim().lowercase() }.toMutableSet()
+        names.map { it.trim() }
+            .filter { it.isNotEmpty() && !TeamText.isDummy(it) && have.add(it.lowercase()) }
+            .forEach { repository.savePlayerProfile(PlayerProfileEntity(name = it)) }
+    }
 
     /** Splits [players] into two fair teams and loads them as Team A and Team B. */
     fun autoSplit(players: List<String>) {
@@ -173,7 +231,12 @@ class SetupViewModel(
         }
     }
 
+    private var defaultsApplied = false
+
+    /** Only the first call counts: turning the phone calls this again and must not cut the teams to the default size. */
     fun applyDefaultRules(overs: Int, players: Int, masterCount: Int, masterMultiplier: Int) {
+        if (defaultsApplied) return
+        defaultsApplied = true
         _state.update { cur ->
             val p = players.coerceIn(2, 15)
             val o = overs.coerceIn(1, 50)
@@ -451,6 +514,7 @@ class SetupViewModel(
         )
 
         viewModelScope.launch {
+            if (_textTeams.value != null) saveNewPlayers(cleanState.teamAPlayers + cleanState.teamBPlayers)
             val matchId = repository.createMatch(
                 teamAName = cleanState.teamAName.ifBlank { "Turf Strikers" },
                 teamBName = cleanState.teamBName.ifBlank { "Box Royals" },

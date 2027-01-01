@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -53,6 +55,7 @@ internal fun ProHome(
     recent: List<MatchSnapshot>,
     broadcastState: HostBroadcastState,
     onStartNewMatch: () -> Unit,
+    onMatchFromText: () -> Unit,
     onOpenTournaments: () -> Unit,
     onOpenMyTeams: () -> Unit,
     onOpenMatch: (Long) -> Unit,
@@ -91,6 +94,11 @@ internal fun ProHome(
                     val button = Modifier.fillMaxWidth().testTag("home_new_match_tile")
                     if (live == null) Button(onStartNewMatch, button) { label() }
                     else OutlinedButton(onStartNewMatch, button) { label() }
+                    OutlinedButton(onMatchFromText, Modifier.fillMaxWidth().testTag("home_match_from_text")) {
+                        Icon(Icons.Default.ContentPaste, null, Modifier.size(24.dp))
+                        Spacer(Modifier.width(ProSpace.s))
+                        Text("Create match from text")
+                    }
                 }
             }
 

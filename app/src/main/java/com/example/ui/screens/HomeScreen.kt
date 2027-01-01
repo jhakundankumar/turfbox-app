@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Settings
 import com.example.ui.theme.playBorder
 import com.example.ui.theme.playPressable
 import com.example.ui.theme.Button
+import com.example.ui.theme.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import com.example.ui.theme.Card
 import androidx.compose.material3.CardDefaults
@@ -75,6 +77,7 @@ fun HomeScreen(
     broadcastState: HostBroadcastState = HostBroadcastState(),
     onSelectTheme: (AppThemeMode) -> Unit,
     onStartNewMatch: () -> Unit,
+    onMatchFromText: () -> Unit,
     onOpenTournaments: () -> Unit,
     onOpenMyTeams: () -> Unit,
     onOpenLiveMatch: (Long) -> Unit,
@@ -98,7 +101,7 @@ fun HomeScreen(
     if (isPro()) {
         ProHome(
             uiState = uiState, live = activeLiveMatch, upcoming = upcomingMatches, recent = recentMatches,
-            broadcastState = broadcastState, onStartNewMatch = onStartNewMatch, onOpenTournaments = onOpenTournaments,
+            broadcastState = broadcastState, onStartNewMatch = onStartNewMatch, onMatchFromText = onMatchFromText, onOpenTournaments = onOpenTournaments,
             onOpenMyTeams = onOpenMyTeams, onOpenMatch = onOpenLiveMatch, onOpenLiveMatches = onOpenLiveMatches,
             onOpenScorecard = onOpenScorecard, onOpenHistory = onOpenHistory, onOpenSettings = onOpenSettings,
             onReceiveMatch = onReceiveMatch, modifier = modifier
@@ -256,6 +259,18 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            item(key = "match_from_text") {
+                OutlinedButton(
+                    onClick = onMatchFromText,
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("home_match_from_text"),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Icon(Icons.Default.ContentPaste, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Create match from text", fontWeight = FontWeight.Bold)
                 }
             }
 

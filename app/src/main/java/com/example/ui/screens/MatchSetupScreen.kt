@@ -97,16 +97,23 @@ fun MatchSetupScreen(
     savedTeams: List<SavedTeamEntity>,
     viewModel: SetupViewModel,
     onBack: () -> Unit,
-    onMatchCreated: (Long) -> Unit
+    onMatchCreated: (Long) -> Unit,
+    fromText: Boolean = false // starts with a pasted teams message
 ) {
     val scoreColors = LocalTurfScoreColors.current
     val currentTheme = LocalAppThemeMode.current
     val context = LocalContext.current
     var step by rememberSaveable { mutableIntStateOf(0) } // 0 = Page 9 Rules, 1 = Page 10 Squads, Toss & Openers
 
-    if (step > 0) {
-        BackHandler { step = 0 }
+    val textTeams by viewModel.textTeams.collectAsStateWithLifecycle()
+    var checkingText by rememberSaveable { mutableStateOf(fromText) }
+    if (fromText && (checkingText || textTeams == null)) {
+        MatchTextScreen(viewModel, onBack = onBack, onNext = { checkingText = false; step = 0 })
+        return
     }
+    val leave: () -> Unit = { if (fromText) checkingText = true else onBack() }
+
+    BackHandler(enabled = step > 0 || fromText) { if (step > 0) step = 0 else leave() }
 
     Box(
         modifier = Modifier
@@ -129,7 +136,7 @@ fun MatchSetupScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 TurfBackButton(
-                    onClick = { if (step > 0) step = 0 else onBack() },
+                    onClick = { if (step > 0) step = 0 else leave() },
                     modifier = Modifier.testTag("setup_back_button")
                 )
 

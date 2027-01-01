@@ -127,6 +127,7 @@ object Routes {
     const val HISTORY = "history"
     const val STATS = "stats"
     const val SETUP = "setup"
+    const val SETUP_TEXT = "setup_text"
     const val MY_TEAMS = "my_teams"
     const val TOURNAMENTS = "tournaments"
     const val TOURNAMENT_DETAIL = "tournament/{tournamentId}"
@@ -303,6 +304,7 @@ fun TurfBoxApp(
                             broadcastState = broadcastState.anyMatch(),
                             onSelectTheme = onSelectTheme,
                             onStartNewMatch = { navController.navigate(Routes.SETUP) },
+                            onMatchFromText = { navController.navigate(Routes.SETUP_TEXT) },
                             onOpenTournaments = { navController.navigate(Routes.TOURNAMENTS) },
                             onOpenMyTeams = { navController.navigate(Routes.MY_TEAMS) },
                             onOpenLiveMatch = { matchId -> navController.navigate(Routes.scoring(matchId)) },
@@ -409,7 +411,7 @@ fun TurfBoxApp(
                         )
                     }
 
-                    composable(Routes.SETUP) {
+                    for (setupRoute in listOf(Routes.SETUP, Routes.SETUP_TEXT)) composable(setupRoute) {
                         val setupViewModel: SetupViewModel = viewModel(factory = SetupViewModel.Factory(repository))
                         LaunchedEffect(Unit) {
                             setupViewModel.applyDefaultRules(
@@ -431,9 +433,10 @@ fun TurfBoxApp(
                             onBack = { navController.popBackStack() },
                             onMatchCreated = { matchId ->
                                 navController.navigate(Routes.scoring(matchId)) {
-                                    popUpTo(Routes.SETUP) { inclusive = true }
+                                    popUpTo(setupRoute) { inclusive = true }
                                 }
-                            }
+                            },
+                            fromText = setupRoute == Routes.SETUP_TEXT
                         )
                     }
 
