@@ -89,6 +89,8 @@ fun HistoryScreen(
     onPermanentlyDeleteMatch: (Long) -> Unit = {},
     onEmptyRecycleBin: () -> Unit = {},
     onReceiveMatch: () -> Unit,
+    onOpenFollowing: () -> Unit = {},
+    onWatch: (page: String, matchId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val scoreColors = LocalTurfScoreColors.current
@@ -226,6 +228,8 @@ fun HistoryScreen(
                     Text("Let others watch", fontWeight = FontWeight.Bold)
                 }
             }
+
+            item(key = "following") { FollowingSection(onOpenFollowing, onWatch) }
 
             // 3 KPI Cards Row: Played | Completed | Balls logged
             item(key = "kpi_row") {

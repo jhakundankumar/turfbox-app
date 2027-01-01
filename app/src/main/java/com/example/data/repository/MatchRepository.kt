@@ -18,6 +18,7 @@ import com.example.data.model.PlayerCareerStats
 import com.example.data.model.TournamentSnapshot
 import com.example.data.model.TurfRecords
 import com.example.data.model.WicketType
+import com.example.data.live.Follows
 import com.example.data.sync.PhoneSync
 import com.example.data.transfer.TransferredMatchBundle
 import kotlinx.coroutines.flow.Flow
@@ -1237,6 +1238,7 @@ class MatchRepository(
     /** [keepSharing]: a backup is put back right after this, so "Share all my matches" stays as it was. */
     suspend fun clearAllData(keepSharing: Boolean = false) {
         PhoneSync.disconnectCurrent(keepSharing)
+        if (!keepSharing) Follows.clearCurrent()
         matchDao.deleteAllBalls()
         matchDao.deleteAllMatches()
         tournamentDao.deleteAllTournaments()

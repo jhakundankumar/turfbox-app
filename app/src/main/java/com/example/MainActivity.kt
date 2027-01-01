@@ -78,10 +78,13 @@ import android.net.Uri
 import com.example.data.live.LiveBroadcastManager
 import com.example.data.local.AppDatabase
 import com.example.data.repository.MatchRepository
+import com.example.data.live.Follows
 import com.example.data.sync.PhoneSync
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveMatchesScreen
+import com.example.ui.screens.FollowedMatchScreen
+import com.example.ui.screens.FollowingScreen
 import com.example.ui.screens.LiveScoringScreen
 import com.example.ui.screens.MatchSetupScreen
 import com.example.ui.screens.MyTeamsScreen
@@ -138,10 +141,13 @@ object Routes {
     const val TRANSFER_RECEIVE = "transfer_receive"
     const val LIVE_MATCHES = "live_matches"
     const val SPECTATOR = "spectator/{hostIp}/{port}"
+    const val FOLLOWING = "following"
+    const val WATCH = "watch/{page}/{match}"
 
     fun scoring(matchId: Long) = "scoring/$matchId"
     fun scorecard(matchId: Long) = "scorecard/$matchId"
     fun tournamentDetail(tournamentId: Long) = "tournament/$tournamentId"
+    fun watch(page: String, match: String) = "watch/$page/$match"
     fun transferSend(matchId: Long) = "transfer_send/$matchId"
     fun spectator(hostIp: String, port: Int) = "spectator/${Uri.encode(hostIp)}/$port"
 }
@@ -206,6 +212,7 @@ fun TurfBoxApp(
         broadcastManager.restoreIfNeeded()
     }
     val phoneSync = remember(context) { PhoneSync.get(context) }
+    remember(context) { Follows.get(context) } // so "Clear all data" reaches it
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(phoneSync, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { phoneSync.runWhileVisible() }
@@ -345,7 +352,27 @@ fun TurfBoxApp(
                             onRestoreMatch = homeViewModel::restoreDeletedMatch,
                             onPermanentlyDeleteMatch = homeViewModel::permanentlyDeleteMatch,
                             onEmptyRecycleBin = homeViewModel::emptyRecycleBin,
-                            onReceiveMatch = { navController.navigate(Routes.TRANSFER_RECEIVE) }
+                            onReceiveMatch = { navController.navigate(Routes.TRANSFER_RECEIVE) },
+                            onOpenFollowing = { navController.navigate(Routes.FOLLOWING) },
+                            onWatch = { page, match -> navController.navigate(Routes.watch(page, match)) }
+                        )
+                    }
+
+                    composable(Routes.FOLLOWING) {
+                        FollowingScreen(
+                            onBack = { navController.popBackStack() },
+                            onWatch = { page, match -> navController.navigate(Routes.watch(page, match)) }
+                        )
+                    }
+
+                    composable(
+                        route = Routes.WATCH,
+                        arguments = listOf(navArgument("page") { type = NavType.StringType }, navArgument("match") { type = NavType.StringType })
+                    ) { entry ->
+                        FollowedMatchScreen(
+                            page = entry.arguments?.getString("page").orEmpty(),
+                            matchId = entry.arguments?.getString("match").orEmpty(),
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
