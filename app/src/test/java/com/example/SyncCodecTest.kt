@@ -43,6 +43,10 @@ class SyncCodecTest {
         assertEquals("acdfwznpvdy5", SyncCodec.codeIn("Score Lions vs Tigers with me: " + SyncCodec.shareUrl("acdfwznpvdy5")))
         assertEquals("acdfwznpvdy5", SyncCodec.codeIn(" ACDF wznp-vdy5 "))
         assertEquals(null, SyncCodec.codeIn("acdf"))
+        val give = SyncCodec.shareUrl("acdfwznpvdy5") + "/ab12cd34ef"
+        assertEquals("acdfwznpvdy5", SyncCodec.codeIn(give))
+        assertEquals("ab12cd34ef", SyncCodec.giverIn("Open this: $give"))
+        assertEquals(null, SyncCodec.giverIn(SyncCodec.shareUrl("acdfwznpvdy5")))
     }
 
     @Test

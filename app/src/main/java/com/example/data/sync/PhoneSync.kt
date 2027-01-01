@@ -60,6 +60,10 @@ object SyncCodec {
         Regex("join/([a-z0-9]{12})\\b", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.lowercase()
             ?: text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.takeIf { it.length == 12 }
 
+    /** A link that makes its opener the scorer also names the phone that gave it: join/<code>/<phone>. */
+    fun giverIn(text: String): String? =
+        Regex("join/[a-z0-9]{12}/([a-z0-9]{10})\\b", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.lowercase()
+
     fun player(p: PlayerProfileEntity): JSONObject = JSONObject()
         .put("name", p.name)
         .put("preferredBattingOrder", p.preferredBattingOrder)
@@ -435,6 +439,22 @@ class PhoneSync private constructor(context: Context) {
     suspend fun share(key: String): String? {
         if (lock.withLock { shares.any { it.only == key } }) return null
         return connect(Group(randomText(12)).apply { only = key; host = true; make = true })
+    }
+
+    /** Link that makes whoever opens it first the scorer. It works only while this phone is the scorer. */
+    fun giveUrl(code: String) = "${SyncCodec.shareUrl(code)}/${marks.me}"
+
+    /** Opened with [giveUrl]: score here now, unless somebody else became the scorer since. */
+    suspend fun accept(code: String, giver: String) {
+        syncAll()
+        val key = lock.withLock { groups().firstOrNull { it.code == code }?.only } ?: return
+        val owner = lock.withLock { if (isLocked(key)) marks.own[key] else null } ?: return
+        if (owner.substringBefore('~') == giver) {
+            takeOver(key)
+            _messages.tryEmit("You are scoring now")
+        } else {
+            _messages.tryEmit("${owner.substringAfter('~', "").ifEmpty { "Another phone" }} is scoring now. Tap Ask to score.")
+        }
     }
 
     suspend fun stopSharing(key: String): String? {

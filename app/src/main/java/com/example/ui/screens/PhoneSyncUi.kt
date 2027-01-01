@@ -334,10 +334,23 @@ fun ShareScoringDialog(matchKey: String, title: String, onDismiss: () -> Unit) {
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("For $title only. The other person cannot see your other matches, teams or players. One phone scores at a time: they ask, and you tap Allow.")
+                Text("For $title only. The other person cannot see your other matches, teams or players. One phone scores at a time.")
                 if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
                 else if (shared == null) Text("Making the link")
+                if (shared != null && matchKey !in ui.scoredElsewhere) {
+                    Button(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, "You are the next scorer of $title. Open this to start scoring: ${sync.giveUrl(shared.code)}")
+                        context.startActivity(Intent.createChooser(send, "Make them the scorer"))
+                    }, modifier = Modifier.fillMaxWidth().testTag("sync_give")) { Text("Make them the scorer", fontWeight = FontWeight.Bold) }
+                    Text(
+                        text = "Whoever opens this link first scores from here, without asking. This phone then only shows the score. Send it to one person.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (qr != null && shared != null) {
+                    Text("Or invite them. They ask first, and you tap Allow.")
                     Image(
                         bitmap = qr.asImageBitmap(),
                         contentDescription = "QR code to score this match",
@@ -368,7 +381,7 @@ fun ShareScoringDialog(matchKey: String, title: String, onDismiss: () -> Unit) {
             Button(enabled = url != null, onClick = {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Score $title with me: $url")
                 context.startActivity(Intent.createChooser(send, "Share link"))
-            }) { Text("Share link", fontWeight = FontWeight.Bold) }
+            }) { Text("Invite", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
@@ -416,6 +429,7 @@ fun JoinSharedMatchDialog(scanned: String, onDismiss: () -> Unit, onJoined: (Lon
                 scope.launch {
                     sync.setName(name)
                     val result = sync.join(code.orEmpty(), oneOnly = true)
+                    if (result.matchId != null) SyncCodec.giverIn(input)?.let { sync.accept(code.orEmpty(), it) }
                     busy = false
                     problem = result.problem.orEmpty()
                     if (result.matchId != null) onJoined(result.matchId)
