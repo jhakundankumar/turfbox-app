@@ -569,6 +569,17 @@ class PhoneSync private constructor(context: Context) {
         wake.trySend(Unit)
     }
 
+    /**
+     * A match saved for later on another phone: nobody is scoring it yet, so there is nobody to ask.
+     * Syncs first, in case the other phone has just started it.
+     */
+    suspend fun startHere(key: String) {
+        syncAll()
+        val match = db.matchDao().getAllMatchesOnce().firstOrNull { SyncCodec.matchKey(it) == key } ?: return
+        if (match.status == "SCHEDULED") takeOver(key)
+        else if (lock.withLock { isLocked(key) }) _messages.tryEmit("Another phone has just started this match")
+    }
+
     /** From now on this phone scores the match and the others only show it. */
     suspend fun takeOver(key: String) {
         lock.withLock {

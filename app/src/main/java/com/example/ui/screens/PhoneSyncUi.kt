@@ -438,6 +438,7 @@ fun ScoredElsewhereScreen(
 ) {
     val scope = rememberCoroutineScope()
     var askTakeOver by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
     val match = snapshot.match
     val inn = snapshot.activeInnings
     val scheduled = match.status == "SCHEDULED"
@@ -468,16 +469,17 @@ fun ScoredElsewhereScreen(
             Text("${match.teamAName} vs ${match.teamBName}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
         }
         Text(
-            text = if (snapshot.isMatchOver) "$who scored this match" else "$who is scoring",
+            text = if (scheduled) "This match has not started" else if (snapshot.isMatchOver) "$who scored this match" else "$who is scoring",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
             text = when {
+                scheduled -> "$who saved it. Start it here and this phone scores it."
                 wish?.refused == true -> "$who wants to keep scoring."
                 asking && mayTakeOver -> "No answer from $who. You can take over now."
                 asking -> "Asked $who. Waiting for an answer."
-                else -> (if (scheduled) "This match has not started." else if (snapshot.isMatchOver) "To correct it here, ask first." else "The score here updates by itself.") +
+                else -> (if (snapshot.isMatchOver) "To correct it here, ask first." else "The score here updates by itself.") +
                     if (offline) " No connection now, so it may be old." else ""
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -518,6 +520,20 @@ fun ScoredElsewhereScreen(
             }
         }
         when {
+            scheduled -> Button(
+                enabled = !starting,
+                onClick = {
+                    starting = true
+                    scope.launch {
+                        try {
+                            sync.startHere(key)
+                        } finally {
+                            starting = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("sync_start_here")
+            ) { Text(if (starting) "Checking" else "Start match here", fontWeight = FontWeight.Bold) }
             mayTakeOver -> Button(onClick = { askTakeOver = true }, modifier = Modifier.fillMaxWidth().testTag("sync_take_over")) {
                 Text("Take over now", fontWeight = FontWeight.Bold)
             }
