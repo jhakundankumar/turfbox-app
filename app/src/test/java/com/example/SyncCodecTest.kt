@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.local.BallEntity
 import com.example.data.local.MatchEntity
+import com.example.data.local.TournamentEntity
 import com.example.data.sync.SyncCodec
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -49,5 +50,18 @@ class SyncCodecTest {
         val a = SyncCodec.match(match, balls)
         assertEquals(SyncCodec.hash(a), SyncCodec.hash(SyncCodec.clean("m:x", JSONObject(a.toString()).put("updatedAt", 5L).put("unknown", 1))))
         assertNotEquals(SyncCodec.hash(a), SyncCodec.hash(SyncCodec.match(match, emptyList())))
+    }
+
+    @Test
+    fun tournamentsAndPhotosAreCleaned() {
+        val cup = TournamentEntity(id = 3L, name = "Winter Cup", format = "Knockout", totalOvers = 4, teamNamesSerialized = "A|||B", createdAt = 17L)
+        assertEquals("c:17:winter cup", SyncCodec.cupKey(cup))
+        assertEquals(cup.copy(id = 0L), SyncCodec.tournament(JSONObject(SyncCodec.tournament(cup).toString())))
+        val sent = SyncCodec.match(match, balls, SyncCodec.cupKey(cup))
+        assertEquals("c:17:winter cup", SyncCodec.clean("m:x", sent).getString("tournament"))
+        assertEquals(false, SyncCodec.clean("m:x", sent, alone = true).has("tournament"))
+        assertEquals(SyncCodec.hash(SyncCodec.match(match, balls)), SyncCodec.hash(sent)) // a deleted tournament is not an edit
+        assertEquals("", SyncCodec.clean("f:ravi", JSONObject().put("name", "Ravi").put("data", "\" onerror=")).getString("data"))
+        assertEquals("aGVsbG8=", SyncCodec.clean("f:ravi", JSONObject().put("name", "Ravi").put("data", "aGVsbG8=")).getString("data"))
     }
 }

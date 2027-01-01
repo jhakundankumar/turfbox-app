@@ -134,7 +134,7 @@ class LiveBroadcastManager(
         for ((key, link) in links) {
             if (key in senders) continue
             val matchId = phoneSync.matchIdFor(key) ?: continue
-            val publisher = CloudLivePublisher(link.substringBefore(':'), link.substringAfter(':'))
+            val publisher = CloudLivePublisher(link.substringBefore(':'), link.substringAfter(':'), phoneSync.board)
             cloud.update { it + (matchId to CloudLive(publisher.viewerUrl)) }
             senders[key] = CloudSender(matchId, publisher, scope.launch { send(key, matchId, link.substringBefore(':'), publisher) })
         }

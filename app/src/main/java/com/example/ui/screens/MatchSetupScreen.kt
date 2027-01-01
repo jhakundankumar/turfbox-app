@@ -703,11 +703,28 @@ private fun SetupSquadsAndTossStep(
     var editPlayerSlot by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
     var showAddPlayerDialog by remember { mutableStateOf(false) }
     var showAutoPick by remember { mutableStateOf(false) }
+    var checkBefore by remember { mutableStateOf<(() -> Unit)?>(null) } // what to do after "Start anyway"
+    val warnings = remember(state) { viewModel.teamWarnings(state) }
 
     val activeTeamName = if (editingTeamA) state.teamAName else state.teamBName
     val activeRoster = if (editingTeamA) state.teamAPlayers else state.teamBPlayers
     val activeAccent = if (editingTeamA) scoreColors.limeAccent else scoreColors.skyAccent
     val profilesByName = remember(savedProfiles) { savedProfiles.associateBy { it.name.trim().lowercase() } }
+
+    checkBefore?.let { go ->
+        AlertDialog(
+            onDismissRequest = { checkBefore = null },
+            title = { Text("Check the teams") },
+            text = { Text(warnings.joinToString(" ")) },
+            confirmButton = {
+                Button(onClick = {
+                    checkBefore = null
+                    go()
+                }) { Text("Start anyway", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { checkBefore = null }) { Text("Cancel") } }
+        )
+    }
 
     if (showAutoPick) {
         AutoPickTeamsDialog(
@@ -808,7 +825,7 @@ private fun SetupSquadsAndTossStep(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "${activeRoster.size} players · tap to rename",
+                        text = "${activeRoster.size} of ${state.playersPerTeam} players · tap to rename",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1029,15 +1046,23 @@ private fun SetupSquadsAndTossStep(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (warnings.isNotEmpty()) {
+                Text(
+                    text = warnings.joinToString(" ") + " You can still start.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("setup_team_warning")
+                )
+            }
             OutlinedButton(
-                onClick = onScheduleMatch,
+                onClick = { if (warnings.isEmpty()) onScheduleMatch() else checkBefore = onScheduleMatch },
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth().testTag("setup_schedule_match_button")
             ) {
                 Text("Schedule for later · toss when it starts", fontWeight = FontWeight.Bold)
             }
             Button(
-                onClick = onStartMatch,
+                onClick = { if (warnings.isEmpty()) onStartMatch() else checkBefore = onStartMatch },
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scoreColors.limeAccent,
@@ -1270,7 +1295,7 @@ private fun SelectTeamDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (team != null) {
-                    Text("Pick up to $maxPlayers players. ${playing.size} picked.", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("${playing.size} of $maxPlayers selected. Fewer is fine too.", style = MaterialTheme.typography.bodySmall, color = muted)
                 } else if (teams.isEmpty()) {
                     Text("No saved teams yet. Open Players, tap Teams and create one.", color = muted)
                 }

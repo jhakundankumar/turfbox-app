@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.MatchSnapshot
+import com.example.data.sync.ConnectedPhone
 import com.example.data.sync.PhoneSync
 import com.example.data.sync.PhoneSyncUi
 import com.example.data.sync.SyncCodec
@@ -59,6 +61,7 @@ fun ConnectPhonesRow() {
     var askCode by remember { mutableStateOf(false) }
     var askDisconnect by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<ConnectedPhone?>(null) }
 
     fun connect(action: suspend () -> String?) {
         if (busy) return
@@ -83,9 +86,9 @@ fun ConnectPhonesRow() {
         val status = when {
             busy -> "Connecting"
             message.isNotEmpty() -> message
-            code == null -> "Keep matches, teams and players the same on Android and iPhone."
+            code == null -> "Keep matches, tournaments, teams, players and photos the same on Android and iPhone."
             ui.error == "offline" -> "No internet. Changes are kept and sent later."
-            ui.error == "gone" -> "This code no longer works. Disconnect, then connect again."
+            ui.error == "gone" -> "This phone was removed or the code was stopped. Your matches stay here. To connect again, tap Disconnect and enter the new code."
             ui.error == "server" -> "Could not sync. Trying again soon."
             ui.syncedAt > 0L -> "Up to date, ${DateFormat.getTimeFormat(context).format(Date(ui.syncedAt))}"
             else -> "Connecting"
@@ -125,6 +128,31 @@ fun ConnectPhonesRow() {
                 TextButton(onClick = { askDisconnect = true }) { Text("Disconnect", fontWeight = FontWeight.Bold) }
             }
         }
+        if (code != null) ui.phones.forEach { p ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(text = p.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        text = if (p.isThis) "This phone" else "Last seen ${DateUtils.getRelativeTimeSpanString(p.seen)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!p.isThis) TextButton(enabled = !busy, onClick = { removing = p }) { Text("Remove", fontWeight = FontWeight.Bold) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "One link for all your live matches",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Watch my live matches ${ui.livePage}")
+                context.startActivity(Intent.createChooser(send, "Share live page"))
+            }, modifier = Modifier.testTag("sync_live_page")) { Text("Share", fontWeight = FontWeight.Bold) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (ui.name.isEmpty()) "Your name is not set. Other scorers see it." else "Other scorers see your name: ${ui.name}",
@@ -136,6 +164,21 @@ fun ConnectPhonesRow() {
                 Text(if (ui.name.isEmpty()) "Add" else "Change", fontWeight = FontWeight.Bold)
             }
         }
+    }
+
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${p.name}?") },
+            text = { Text("It gets no more changes and cannot change your matches. What it already has stays on it. You get a new code, and your other phones switch to it by themselves.") },
+            confirmButton = {
+                Button(onClick = {
+                    removing = null
+                    connect { sync.removePhone(p.id) }
+                }) { Text("Remove", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } }
+        )
     }
 
     if (editName) ScorerNameDialog(ui.name, onDismiss = { editName = false }) { name ->

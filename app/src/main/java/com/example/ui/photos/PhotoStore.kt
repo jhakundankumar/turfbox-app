@@ -41,6 +41,10 @@ object PhotoStore {
         private set
     private val cache = HashMap<String, ImageBitmap?>()
 
+    /** Lets the sync send a new photo at once. */
+    @Volatile
+    var onChange: (() -> Unit)? = null
+
     fun playerFile(context: Context, name: String) =
         File(File(context.filesDir, "photos/players").apply { mkdirs() }, key(name) + ".jpg")
 
@@ -48,7 +52,10 @@ object PhotoStore {
         File(File(context.filesDir, "photos/awards").apply { mkdirs() }, "m${matchId}_$award.jpg")
 
     private fun key(name: String) =
-        name.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_").ifBlank { "player" }
+        name.trim().lowercase(Locale.ROOT).let { n ->
+            // Names in other scripts would all become "_", so they get a number of their own
+            n.replace(Regex("[^a-z0-9]+"), "_").ifBlank { "player" } + if (n.any { it.code > 127 }) "_" + Integer.toHexString(n.hashCode()) else ""
+        }
 
     /** Shrinks [uri] to [maxPx] on the long side, fixes camera rotation, saves as JPEG. Blocking: call off the main thread. */
     fun save(context: Context, uri: Uri, target: File, maxPx: Int, quality: Int = 80): Boolean = runCatching {
@@ -76,6 +83,12 @@ object PhotoStore {
         true
     }.getOrDefault(false)
 
+    /** A photo from a connected phone. */
+    fun write(file: File, bytes: ByteArray) {
+        file.writeBytes(bytes)
+        invalidate()
+    }
+
     fun delete(file: File) {
         file.delete()
         invalidate()
@@ -98,6 +111,7 @@ object PhotoStore {
     private fun invalidate() {
         synchronized(cache) { cache.clear() }
         version++
+        onChange?.invoke()
     }
 }
 

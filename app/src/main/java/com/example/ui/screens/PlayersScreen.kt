@@ -105,6 +105,7 @@ fun PlayersScreen(
             onBack = { selectedPlayerId = null },
             onEdit = { editingProfile = selectedStats.profile },
             onDelete = {
+                com.example.ui.photos.PhotoStore.delete(com.example.ui.photos.PhotoStore.playerFile(context, selectedStats.profile.name))
                 viewModel.deleteProfile(selectedStats.profile.id)
                 selectedPlayerId = null
             },

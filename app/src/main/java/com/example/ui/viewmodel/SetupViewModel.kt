@@ -411,6 +411,21 @@ class SetupViewModel(
         _state.update { it.copy(openingBowler = name) }
     }
 
+    /** What to check before the start. The match can still start. */
+    fun teamWarnings(cur: MatchSetupState): List<String> {
+        val size = cur.playersInput.toIntOrNull()?.coerceIn(2, 15) ?: cur.playersPerTeam
+        val keep = setOf(cur.opener1, cur.opener2, cur.openingBowler)
+        fun side(list: List<String>, prefix: String) =
+            dropPlaceholders(resizeRoster(list, size, prefix), prefix, keep).map { it.trim() }.filter { it.isNotEmpty() }
+        val a = side(cur.teamAPlayers, "Striker")
+        val b = side(cur.teamBPlayers, "Royal")
+        val both = a.filter { name -> b.any { it.equals(name, ignoreCase = true) } }
+        return buildList {
+            if (a.size != b.size) add("Teams are not equal: ${cur.teamAName} has ${a.size}, ${cur.teamBName} has ${b.size}.")
+            if (both.isNotEmpty()) add("${both.joinToString(", ")} ${if (both.size == 1) "is" else "are"} in both teams.")
+        }
+    }
+
     fun startMatch(schedule: Boolean = false, onMatchCreated: (Long) -> Unit) {
         val cur = _state.value
         val resolvedOvers = cur.oversInput.toIntOrNull()?.coerceIn(1, 50) ?: cur.totalOvers

@@ -13,8 +13,12 @@ import org.json.JSONObject
 class CloudLivePublisher(
     private val broadcastId: String,
     // Secret per broadcast: the first push claims the id, so only this phone can update it.
-    private val key: String = UUID.randomUUID().toString()
+    private val key: String = UUID.randomUUID().toString(),
+    // Also lists the match on the page with all live matches
+    private val board: String? = null
 ) {
+    @Volatile
+    private var listed = false
 
     data class PublishResult(
         val success: Boolean,
@@ -52,9 +56,11 @@ class CloudLivePublisher(
                 conn.readTimeout = 8_000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
-                val body = JSONObject().put("key", key).put("state", state).toString()
+                val list = board != null && !listed && !state.optBoolean("ended")
+                val body = JSONObject().put("key", key).put("state", state).also { if (list) it.put("board", board) }.toString()
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 if (conn.responseCode != 200) return@runCatching null
+                if (list) listed = true
                 parseReports(conn.inputStream.bufferedReader().use { it.readText() })
             } finally {
                 conn.disconnect()
